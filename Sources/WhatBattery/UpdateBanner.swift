@@ -14,24 +14,23 @@ struct UpdateBanner: View {
         HStack(spacing: 10) {
             Image(systemName: "arrow.down.circle.fill")
                 .scaledFont(.title3)
-                .foregroundStyle(.blue)
+                .foregroundStyle(Theme.textColor(.info))
             VStack(alignment: .leading, spacing: 2) {
-                Text("WhatBattery \(update.version) is available")
-                    .scaledFont(.callout, weight: .bold)
+                Text(AppInfo.updateAvailableTitle(update.version))
+                    .scaledFont(token: .heading)
                 statusLine
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
+                    .scaledFont(token: .small)
+                    .foregroundStyle(Theme.text2)
             }
             Spacer()
             actionButtons
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
         // A fixed informational blue, not Color.accentColor: the accent follows
         // the user's system colour, so a red or graphite accent made this
         // "there's a new version" banner read as an alert.
-        .background(Color.blue.opacity(0.12))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .background(Theme.tint(.info), in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 
     @ViewBuilder
@@ -42,13 +41,13 @@ struct UpdateBanner: View {
         case .downloading:
             Text("Downloading…")
         case .verifying:
-            Text("Verifying signature…")
+            Text("Verifying Signature…")
         case .installing:
             Text("Installing, WhatBattery will relaunch")
         case .failed(let message):
-            Text("Install failed: \(message)").foregroundStyle(.red)
+            Text("Install failed: \(message)").foregroundStyle(Theme.textColor(.critical))
         case .blocked(let message):
-            Text(message).foregroundStyle(.orange)
+            Text(message).foregroundStyle(Theme.textColor(.warning))
         }
     }
 
@@ -57,14 +56,14 @@ struct UpdateBanner: View {
         switch installer.state {
         case .idle, .failed:
             HStack(spacing: 6) {
-                Button("View release") {
+                Button("View Release") {
                     NSWorkspace.shared.open(update.url)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
                 if update.downloadURL != nil {
-                    Button("Install update") {
+                    Button("Install Update") {
                         Installer.shared.install(update)
                     }
                     .buttonStyle(.borderedProminent)
@@ -73,7 +72,7 @@ struct UpdateBanner: View {
             }
         case .blocked:
             // Self-update can't run here; only offer the manual download path.
-            Button("View release") {
+            Button("View Release") {
                 NSWorkspace.shared.open(update.url)
             }
             .buttonStyle(.bordered)

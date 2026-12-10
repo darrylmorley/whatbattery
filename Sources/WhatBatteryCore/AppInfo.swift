@@ -78,3 +78,14 @@ public enum AppInfo {
         version.split(separator: ".").map { Int($0) ?? 0 }
     }
 }
+
+// Update alert and banner titles, kept here so a test can pin their case:
+// the app target has no test target.
+extension AppInfo {
+    public static func updateAvailableTitle(_ version: String) -> String {
+        "WhatBattery \(version) Is Available"
+    }
+
+    public static let upToDateTitle = "You're Up to Date"
+    public static let checkFailedTitle = "Couldn't Check for Updates"
+}

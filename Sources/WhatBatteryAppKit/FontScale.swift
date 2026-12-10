@@ -72,20 +72,23 @@ public struct ScaledFontModifier: ViewModifier {
         style == .headline ? .semibold : nil
     }
 
-    /// Base macOS point sizes for each semantic text style (matching WhatCable).
+    /// Base point sizes for each semantic text style, mapped onto the family
+    /// type scale (`TypeToken`).
     public static func baseSize(for style: Font.TextStyle) -> Double {
         switch style {
+        // Off the family scale, and unused: `.largeTitle` and `.title` here
+        // are not the `largeTitle` (17) and `title` (15) tokens.
         case .largeTitle:  return 26
         case .title:       return 22
-        case .title2:      return 17
-        case .title3:      return 15
-        case .headline:    return 13
-        case .body:        return 13
-        case .callout:     return 12
-        case .subheadline: return 11
-        case .footnote:    return 10
-        case .caption:     return 10
-        case .caption2:    return 10
+        case .title2:      return TypeToken.largeTitle.size
+        case .title3:      return TypeToken.title.size
+        case .headline:    return TypeToken.heading.size
+        case .body:        return TypeToken.body.size
+        case .callout:     return TypeToken.detail.size
+        case .subheadline: return TypeToken.small.size
+        case .footnote:    return TypeToken.small.size
+        case .caption:     return TypeToken.small.size
+        case .caption2:    return TypeToken.small.size
         @unknown default:  return 13
         }
     }

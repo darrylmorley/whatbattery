@@ -22,8 +22,8 @@ final class DisplayFormatTests: XCTestCase {
     }
 
     func testChargerNameDropsTheRawPDDescription() {
-        XCTAssertEqual(BatteryFormatter.chargerName("96W pd charger"), "96W charger")
-        XCTAssertEqual(BatteryFormatter.chargerName("100W PD Charger"), "100W charger")
+        XCTAssertEqual(BatteryFormatter.chargerName("96W pd charger"), "96W Charger")
+        XCTAssertEqual(BatteryFormatter.chargerName("100W PD Charger"), "100W Charger")
         XCTAssertEqual(BatteryFormatter.chargerName("pd charger"), "Charger")
     }
 
@@ -34,12 +34,12 @@ final class DisplayFormatTests: XCTestCase {
         XCTAssertEqual(BatteryFormatter.chargerName("Upd charger"), "Upd charger")
         // Stray whitespace from the firmware must not leave a nameless " charger".
         XCTAssertEqual(BatteryFormatter.chargerName(" PD Charger"), "Charger")
-        XCTAssertEqual(BatteryFormatter.chargerName("96W pd charger "), "96W charger")
-        XCTAssertEqual(BatteryFormatter.chargerName("96W pd charger\n"), "96W charger")
+        XCTAssertEqual(BatteryFormatter.chargerName("96W pd charger "), "96W Charger")
+        XCTAssertEqual(BatteryFormatter.chargerName("96W pd charger\n"), "96W Charger")
         XCTAssertEqual(BatteryFormatter.chargerName(" Unknown charger "), "Unknown charger")
-        XCTAssertEqual(BatteryFormatter.chargerName("96W\n pd charger"), "96W charger")
-        XCTAssertEqual(BatteryFormatter.chargerName("96W\tpd charger"), "96W charger")
-        XCTAssertEqual(BatteryFormatter.chargerName("İstanbul PD Charger"), "İstanbul charger")
+        XCTAssertEqual(BatteryFormatter.chargerName("96W\n pd charger"), "96W Charger")
+        XCTAssertEqual(BatteryFormatter.chargerName("96W\tpd charger"), "96W Charger")
+        XCTAssertEqual(BatteryFormatter.chargerName("İstanbul PD Charger"), "İstanbul Charger")
         XCTAssertEqual(BatteryFormatter.chargerName(" \n"), "Charger")
     }
 

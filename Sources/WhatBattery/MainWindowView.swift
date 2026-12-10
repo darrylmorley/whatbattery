@@ -24,12 +24,19 @@ struct MainWindowView: View {
     @ObservedObject private var updates = UpdateChecker.shared
     @AppStorage("temperatureUnit") private var temperatureUnit = "C"
     @AppStorage(FontScale.key) private var fontScale = FontScale.defaultValue
-    @State private var selectedTab: Tab = .mac
+    @State private var selectedTab: Tab = Self.initialTab
+    /// Tabs opened at least once. A page is built on its first visit and then
+    /// kept, which is what the TabView did: nothing loads for a tab nobody has
+    /// opened, and an opened tab keeps its state when you switch away.
+    @State private var visitedTabs: Set<Tab> = [Self.initialTab]
     /// Whether to show the battery sections at all. Seeded from the monitor's
     /// first (synchronous) read and latched on, so a transient IOKit miss cannot
     /// collapse the tab into the desktop-Mac message. A Mac does not gain or
     /// lose a battery while running.
     @State private var hasBattery: Bool
+    /// Read once: the model line under "This Mac" in the title bar, and the
+    /// Overview's Low Power Mode tile.
+    @State private var identity: MacIdentity?
 
     init(monitor: BatteryMonitor) {
         self.monitor = monitor
@@ -38,41 +45,30 @@ struct MainWindowView: View {
 
     private enum Tab: Hashable { case mac, apps, charging, sleep, iDevice, accessories, history }
 
+    private static var initialTab: Tab {
+        #if DEBUG
+        let tabs: [String: Tab] = ["mac": .mac, "apps": .apps, "charging": .charging, "sleep": .sleep,
+                                   "iDevice": .iDevice, "accessories": .accessories, "history": .history]
+        if let name = DebugLaunch.tab, let tab = tabs[name] { return tab }
+        #endif
+        return .mac
+    }
+
     private var tempUnit: BatteryFormatter.TemperatureUnit {
         temperatureUnit == "F" ? .fahrenheit : .celsius
     }
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            macTab
-                .tabItem { Label("This Mac", systemImage: "laptopcomputer") }
-                .tag(Tab.mac)
-            appsTab
-                .tabItem { Label("Apps", systemImage: "gauge.with.needle") }
-                .tag(Tab.apps)
-            chargingTab
-                .tabItem { Label("Charging", systemImage: "bolt.fill") }
-                .tag(Tab.charging)
-            sleepTab
-                .tabItem { Label("Sleep", systemImage: "moon.zzz.fill") }
-                .tag(Tab.sleep)
-            iDeviceTab
-                .tabItem { Label("iPhone / iPad", systemImage: "iphone") }
-                .tag(Tab.iDevice)
-            accessoriesTab
-                .tabItem { Label("Accessories", systemImage: "dot.radiowaves.left.and.right") }
-                .tag(Tab.accessories)
-            historyTab
-                // "Health", not "History": three tabs show historical data, so
-                // the old name said nothing about which history this one holds.
-                .tabItem { Label("Health", systemImage: "heart.text.square") }
-                .tag(Tab.history)
+        NavigationSplitView {
+            sidebar
+                // The window opens with the sidebar and keeps it; a toggle
+                // button in the title bar only added clutter.
+                .sidebarColumn(min: 190, ideal: 210, max: 260)
+        } detail: {
+            detail
+                .background(Theme.windowBackground)
         }
-        // Built against the macOS 27 SDK, TabView draws its tab bar flush
-        // against the title bar; the 26 SDK left a gap. This puts it back.
-        .padding(.top, 12)
-        // 840 fits seven tab labels; 760 was sized for six, 680 for five, 600
-        // for four.
+        // Sidebar plus a detail wide enough for the Overview's tile grid.
         .frame(minWidth: 840, minHeight: 440)
         .environment(\.fontScale, FontScale.clamp(fontScale))
         .navigationTitle("WhatBattery")
@@ -81,7 +77,11 @@ struct MainWindowView: View {
         // when the permission state allows; this covers everyone else the
         // moment they actually look at accessories.
         .onChange(of: selectedTab) { _, tab in
+            visitedTabs.insert(tab)
             if tab == .accessories { monitor.startAccessoryWatchingIfNeeded() }
+        }
+        .task {
+            identity = MacIdentity.read()
         }
         // Covers the one case the seed above cannot: the first IOKit read came
         // back empty on a Mac that does have a battery. `hasBattery` is not
@@ -99,6 +99,158 @@ struct MainWindowView: View {
         }
     }
 
+    // MARK: - Sidebar
+
+    private var sidebar: some View {
+        List(selection: sidebarSelection) {
+            Section("Mac") {
+                sidebarRow(.mac, "This Mac", "laptopcomputer", pro: false) {
+                    SidebarChargeMeta(monitor: monitor)
+                }
+                sidebarRow(.apps, "Apps", "gauge.with.needle", pro: true)
+                sidebarRow(.charging, "Charging", "bolt.fill", pro: true)
+                sidebarRow(.sleep, "Sleep", "moon.zzz.fill", pro: true)
+            }
+            Section("Devices") {
+                sidebarRow(.iDevice, "iPhone / iPad", "iphone", pro: true)
+                sidebarRow(.accessories, "Accessories", "dot.radiowaves.left.and.right", pro: false)
+            }
+            Section("History") {
+                // "Health", not "History": three tabs show historical data, so
+                // the old name said nothing about which history this one holds.
+                sidebarRow(.history, "Health", "heart.text.square", pro: true)
+            }
+        }
+        .listStyle(.sidebar)
+        .softSidebarSelection()
+        .scrollContentBackground(.hidden)
+        .background(Theme.sidebarBackground.ignoresSafeArea())
+    }
+
+    /// `List` selection is optional; the window always has a tab, so a nil
+    /// (clicking empty space) keeps the current one.
+    private var sidebarSelection: Binding<Tab?> {
+        Binding(get: { selectedTab }, set: { if let tab = $0 { selectedTab = tab } })
+    }
+
+    private func sidebarRow(_ tab: Tab, _ title: String, _ symbol: String, pro: Bool) -> some View {
+        sidebarRow(tab, title, symbol, pro: pro) { EmptyView() }
+    }
+
+    /// A sidebar entry. Pro entries carry a PRO badge while locked, so free
+    /// users can see what Pro adds; it goes once Pro is unlocked.
+    private func sidebarRow<Meta: View>(_ tab: Tab, _ title: String, _ symbol: String, pro: Bool, @ViewBuilder meta: () -> Meta) -> some View {
+        HStack(spacing: 6) {
+            Label {
+                // Regular on every row: a selected sidebar row otherwise
+                // gets the system's semibold title, and the design keeps one
+                // weight and marks selection with the tint alone.
+                Text(title).scaledFont(token: .body).fontWeight(.regular).foregroundStyle(Theme.text)
+            } icon: {
+                Image(systemName: symbol).foregroundStyle(Theme.textColor(.info))
+            }
+            Spacer(minLength: 4)
+            if pro && !proStatus.isUnlocked {
+                ProBadge()
+            } else {
+                meta()
+            }
+        }
+        .tag(tab)
+        .sidebarSelectionBackground(selectedTab == tab)
+    }
+
+    private var tabTitle: String {
+        switch selectedTab {
+        case .mac: return "This Mac"
+        case .apps: return "Apps"
+        case .charging: return "Charging"
+        case .sleep: return "Sleep"
+        case .iDevice: return "iPhone / iPad"
+        case .accessories: return "Accessories"
+        case .history: return "Health"
+        }
+    }
+
+    // MARK: - Detail
+
+    /// A visited tab stays built while another is frontmost, as it was under
+    /// the TabView: each Pro view pauses its own polling from the tab-active
+    /// flags, and keeping it alive keeps its loaded state and scroll position
+    /// across switches. Only the selected one is shown.
+    private var detail: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            pageHeader
+            ZStack {
+                detailPage(.mac) { macTab }
+                detailPage(.apps) { appsTab }
+                detailPage(.charging) { chargingTab }
+                detailPage(.sleep) { sleepTab }
+                detailPage(.iDevice) { iDeviceTab }
+                detailPage(.accessories) { accessoriesTab }
+                detailPage(.history) { historyTab }
+            }
+        }
+        // The header takes the title bar's band, level with the window
+        // buttons, instead of sitting under an empty one.
+        .ignoresSafeArea(.container, edges: .top)
+        // Still the window's title, for the Window menu and VoiceOver; the
+        // window hides it from the title bar, where the header replaces it.
+        .navigationTitle(tabTitle)
+    }
+
+    /// The page title, left-aligned at the top of the content, with which
+    /// Mac this is under "This Mac" only. It used to sit in the corner of the
+    /// health card, where it read as one more figure.
+    private var pageHeader: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(tabTitle)
+                .scaledFont(token: .title)
+                .tracking(Theme.tightTracking)
+            if selectedTab == .mac, !macSubtitle.isEmpty {
+                Text(macSubtitle)
+                    .scaledFont(token: .detail)
+                    .foregroundStyle(Theme.text2)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+        }
+        .foregroundStyle(Theme.text)
+        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity, minHeight: Self.headerHeight, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The title bar's height with a unified toolbar, so the header's lines
+    /// centre on the window buttons.
+    private static let headerHeight: CGFloat = 52
+
+    /// "MacBook Pro (14-inch, M5) · Mac17,2 (A3434) · Apple M5", omitting
+    /// whatever is unavailable. Before the identity read lands, the battery's
+    /// own model string, as the health card showed before.
+    private var macSubtitle: String {
+        let fallback = monitor.displaySnapshot?.deviceModel ?? ""
+        guard let identity else { return fallback }
+        let name = identity.marketingName.isEmpty ? fallback : identity.marketingName
+        return ([name] + identity.detailParts).filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private func detailPage<Content: View>(_ tab: Tab, @ViewBuilder content: () -> Content) -> some View {
+        // The selected tab counts as visited at once, so its first showing is
+        // not one empty frame before onChange records it.
+        if visitedTabs.contains(tab) || selectedTab == tab {
+            let shown = selectedTab == tab
+            content()
+                .opacity(shown ? 1 : 0)
+                .allowsHitTesting(shown)
+                // Out of the Tab key loop while hidden.
+                .disabled(!shown)
+                .accessibilityHidden(!shown)
+        }
+    }
+
     // MARK: - This Mac
 
     private var macTab: some View {
@@ -109,7 +261,7 @@ struct MainWindowView: View {
                 }
                 if hasBattery {
                     // The only part of this tab tied to the 5-second refresh.
-                    LiveOverviewSection(monitor: monitor, tempUnit: tempUnit, isPro: proStatus.isUnlocked)
+                    LiveOverviewSection(monitor: monitor, tempUnit: tempUnit, isPro: proStatus.isUnlocked, identity: identity)
                         // Carries the advisory banner, which reads this to pause
                         // its own reload. Without it the flag defaults to true
                         // and the banner keeps querying for a hidden tab.
@@ -211,7 +363,7 @@ struct MainWindowView: View {
                 .environment(\.hostTabActive, selectedTab == .charging)
         } else {
             UpsellCard(
-                title: "Charging sessions",
+                title: "Charging Sessions",
                 systemImage: "lock.fill",
                 message: "See each charge as a session: peak and sustained wattage, a verdict on whether your charger keeps up with your Mac, and a comparison across the chargers you use. A WhatBattery Pro feature."
             )
@@ -243,7 +395,7 @@ struct MainWindowView: View {
                 .environment(\.sleepTabActive, selectedTab == .sleep)
         } else {
             UpsellCard(
-                title: "Sleep & overnight drain",
+                title: "Sleep & Overnight Drain",
                 systemImage: "lock.fill",
                 message: "See how much charge you lost overnight, how long your Mac slept, how often it woke and why, and what's holding it awake right now. A WhatBattery Pro feature."
             )
@@ -286,7 +438,7 @@ struct MainWindowView: View {
             build()
         } else {
             UpsellCard(
-                title: "Accessory history and alerts",
+                title: "Accessory History and Alerts",
                 systemImage: "lock.fill",
                 message: "Track each accessory's battery over time and get a low-battery alert before your keyboard, mouse, or AirPods die. A WhatBattery Pro feature."
             )
@@ -331,7 +483,7 @@ struct MainWindowView: View {
                 .environment(\.iDeviceTabActive, selectedTab == .iDevice)
         } else {
             UpsellCard(
-                title: "iPhone / iPad battery",
+                title: "iPhone / iPad Battery",
                 systemImage: "lock.fill",
                 message: "Check the battery health, cycle count, and live charge of a connected iPhone or iPad, right from your Mac. A WhatBattery Pro feature."
             )
@@ -349,6 +501,7 @@ private struct LiveOverviewSection: View {
     @ObservedObject var monitor: BatteryMonitor
     let tempUnit: BatteryFormatter.TemperatureUnit
     let isPro: Bool
+    let identity: MacIdentity?
 
     var body: some View {
         // The parent only renders this section once a battery has been seen, so
@@ -364,7 +517,7 @@ private struct LiveOverviewSection: View {
                 advisory()
             }
             SectionCard {
-                OverviewCard(snapshot: snapshot, tempUnit: tempUnit, isPro: isPro)
+                OverviewCard(snapshot: snapshot, tempUnit: tempUnit, isPro: isPro, identity: identity)
             }
         } else {
             ContentUnavailableView(
@@ -373,6 +526,21 @@ private struct LiveOverviewSection: View {
                 description: Text("WhatBattery can't read this Mac's battery right now. This usually clears on its own.")
             )
             .frame(maxWidth: .infinity, minHeight: 280)
+        }
+    }
+}
+
+/// The live charge beside "This Mac" in the sidebar. Its own observer, so a
+/// monitor tick redraws this label and nothing else in the window.
+private struct SidebarChargeMeta: View {
+    @ObservedObject var monitor: BatteryMonitor
+
+    var body: some View {
+        if let snapshot = monitor.displaySnapshot {
+            Text("\(snapshot.currentChargePercent)%")
+                .scaledFont(token: .small)
+                .monospacedDigit()
+                .foregroundStyle(Theme.text2)
         }
     }
 }
@@ -394,28 +562,26 @@ private struct DesktopPowerSection: View {
 
     var body: some View {
         if let power = monitor.systemPower {
-            VStack(alignment: .leading, spacing: 14) {
-                Label("Power", systemImage: "powerplug").scaledFont(.headline)
+            SectionCard("Power", systemImage: "powerplug") {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
                     GridRow {
-                        Text("DC-in").foregroundStyle(.secondary).gridColumnAlignment(.leading)
+                        Text("DC-in").foregroundStyle(Theme.text2).gridColumnAlignment(.leading)
                         Text(String(format: "%.1f W", locale: .current, power.watts)).monospacedDigit()
                     }
                     GridRow {
-                        Text("Voltage").foregroundStyle(.secondary)
+                        Text("Voltage").foregroundStyle(Theme.text2)
                         Text(String(format: "%.2f V", locale: .current, power.volts)).monospacedDigit()
                     }
                     GridRow {
-                        Text("Current").foregroundStyle(.secondary)
+                        Text("Current").foregroundStyle(Theme.text2)
                         Text(String(format: "%.2f A", locale: .current, power.amps)).monospacedDigit()
                     }
                 }
-                .scaledFont(.callout)
+                .scaledFont(token: .body)
                 Text("This Mac has no battery. These figures are the DC input feeding the logic board, refreshed every few seconds.")
-                    .scaledFont(.caption)
+                    .scaledFont(token: .small)
                     .foregroundStyle(.tertiary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             ContentUnavailableView(
                 "No battery on this Mac",
@@ -433,9 +599,9 @@ private struct OverviewCard: View {
     let snapshot: BatterySnapshot
     let tempUnit: BatteryFormatter.TemperatureUnit
     let isPro: Bool
-    // Device identity and service condition, read once when the card appears (the
-    // detail that used to sit behind a "Battery Info" popover, now inline).
-    @State private var identity: MacIdentity?
+    let identity: MacIdentity?
+    @Environment(\.fontScale) private var fontScale
+    // Service condition, read once when the card appears.
     @State private var appleHealth: SystemProfilerBatteryHealth = .unknown
 
     private var condition: BatteryCondition { appleHealth.condition }
@@ -451,7 +617,6 @@ private struct OverviewCard: View {
             grid
         }
         .task {
-            identity = MacIdentity.read()
             // system_profiler blocks briefly, so read it off the main actor.
             appleHealth = await Task.detached(priority: .userInitiated) {
                 BatteryConditionReader.readHealth()
@@ -459,20 +624,21 @@ private struct OverviewCard: View {
         }
     }
 
-    /// The health figure on the left, this Mac's identity on the right. The
-    /// supporting lines used to stack under "Battery health" in one grey column
-    /// of five, where the device name (the thing that says which machine you
-    /// are looking at) ended up the faintest line on the screen.
+    /// The health figure and its supporting lines. This Mac's identity is in
+    /// the title bar.
     private var header: some View {
         HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                // The label above the figure, as a caption for it.
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Battery Health")
+                        .scaledFont(token: .detail)
+                        .foregroundStyle(Theme.text2)
                     Text(BatteryFormatter.healthPercent(snapshot.healthPercent))
-                        .scaledFont(size: 44, weight: .bold, design: .rounded)
+                        .scaledFont(token: .hero)
+                        .tracking(Theme.heroTracking(scale: fontScale))
                         .monospacedDigit()
-                    Text("Battery health")
-                        .scaledFont(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.text)
                 }
                 // On the big figure, where people look when it disagrees with
                 // System Settings, rather than on the small "macOS reports" line.
@@ -481,8 +647,8 @@ private struct OverviewCard: View {
                 // percentage only.
                 if isPro, snapshot.fullChargeCapacitymAh > 0, snapshot.designCapacitymAh > 0 {
                     Text("\(BatteryFormatter.milliampHours(snapshot.fullChargeCapacitymAh)) of \(BatteryFormatter.milliampHours(snapshot.designCapacitymAh)) design")
-                        .scaledFont(.callout)
-                        .foregroundStyle(.secondary)
+                        .scaledFont(token: .detail)
+                        .foregroundStyle(Theme.text2)
                 }
                 // What macOS itself reports, when it differs from our unrounded
                 // figure. Anyone who cross-checks System Settings will see the
@@ -490,34 +656,26 @@ private struct OverviewCard: View {
                 // wrong. Ours is the gauge's raw estimate, Apple's is rounded
                 // and smoothed.
                 if let appleLine {
-                    Text(appleLine).scaledFont(.caption).foregroundStyle(.tertiary)
+                    Text(appleLine).scaledFont(token: .detail).foregroundStyle(Theme.text2)
                 }
             }
-            // The big number, "Battery health" and the capacity line are
+            // The big number, "Battery Health" and the capacity line are
             // separate VoiceOver stops otherwise, read as disconnected
             // fragments. Combined they announce as one sentence.
             .accessibilityElement(children: .combine)
 
             Spacer(minLength: 12)
-
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(deviceTitle).scaledFont(.callout, weight: .medium)
-                if let subtitle = deviceSubtitle {
-                    Text(subtitle).scaledFont(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityElement(children: .combine)
         }
     }
 
     private var grid: some View {
-        MetricGrid {
+        FillTileGrid {
             if condition != .unknown {
-                MetricTile("Condition") {
-                    // A pill, not coloured text: the vivid status colours are
-                    // roughly 2:1 on a light window, and the capsule carries
-                    // the state without leaning on the glyph strokes.
-                    StatusPill(condition.label, status: conditionStatus)
+                MetricTile("Condition", filled: true) {
+                    // Coloured text in the text-grade shade, which reads on
+                    // the tile's fill; the vivid colours would not.
+                    value(condition.label)
+                        .foregroundStyle(Theme.textColor(conditionStatus))
                 }
             }
             tile("Charge", BatteryFormatter.chargeLine(snapshot, includeTimeEstimate: false))
@@ -531,23 +689,26 @@ private struct OverviewCard: View {
                 tile("Charger", BatteryFormatter.chargerName(adapter))
             }
             tile("Voltage", BatteryFormatter.voltage(snapshot.voltageMillivolts))
-            // "Battery current", not "Current": the power reading above comes
+            // "Battery Current", not "Current": the power reading above comes
             // from the SMC's live rail and this comes from the gauge, so the two
             // will not always multiply out and the label has to say which is
             // which before anyone reaches for a calculator.
-            MetricTile("Battery current") {
-                Text(BatteryFormatter.current(snapshot)).scaledFont(.callout, monospacedDigit: true)
+            MetricTile("Battery Current", filled: true) {
+                value(BatteryFormatter.current(snapshot))
             }
             .help("The battery gauge's own current reading. Power above is measured on the system's live power rail, so the two can disagree while the load is moving.")
             // Identity extras are a Pro touch, like the capacity line.
             if isPro {
                 // A serial is a long unbroken string; at tile width it wrapped
                 // mid-token. Smaller and monospaced keeps it on one line and
-                // reads as an identifier rather than a reading.
+                // reads as an identifier rather than a reading. Off the type
+                // scale on purpose: 18 monospaced characters take 111 pt at
+                // 10 pt, 122 at `small` and 134 at `detail`, and the tile has
+                // about 115, so any token size cuts the serial off.
                 if let serial = snapshot.batterySerial {
-                    MetricTile("Battery serial") {
+                    MetricTile("Battery Serial", filled: true) {
                         Text(serial)
-                            .scaledFont(.caption, design: .monospaced)
+                            .scaledFont(size: 10, design: .monospaced)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                             .textSelection(.enabled)
@@ -563,15 +724,14 @@ private struct OverviewCard: View {
         }
     }
 
-    private func tile(_ label: String, _ value: String) -> some View {
-        MetricTile(label) {
-            Text(value).scaledFont(.callout, monospacedDigit: true)
+    private func tile(_ label: String, _ text: String) -> some View {
+        MetricTile(label, filled: true) {
+            value(text)
         }
     }
 
-    private var deviceTitle: String {
-        if let name = identity?.marketingName, !name.isEmpty { return name }
-        return snapshot.deviceModel
+    private func value(_ text: String) -> some View {
+        MetricTileValue(text)
     }
 
     /// "macOS reports 99%", shown only when Apple's whole-percent figure and our
@@ -587,19 +747,6 @@ private struct OverviewCard: View {
         return "macOS reports \(apple)%"
     }
 
-    /// "Mac17,2 (A3434) · Apple M5", omitting whatever is unavailable.
-    private var deviceSubtitle: String? {
-        guard let identity else { return nil }
-        var parts: [String] = []
-        var model = identity.modelIdentifier
-        if !identity.modelNumber.isEmpty {
-            model += model.isEmpty ? identity.modelNumber : " (\(identity.modelNumber))"
-        }
-        if !model.isEmpty { parts.append(model) }
-        if !identity.chip.isEmpty { parts.append(identity.chip) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
     /// The reading alone. The charger gets its own tile, so trailing it here
     /// only made this one cell wrap and knocked the row out of line.
     private var power: String {
@@ -613,13 +760,6 @@ private struct OverviewCard: View {
         // .unknown never reaches here (the row is hidden), so it shares the
         // cautious band rather than inventing a fourth.
         case .serviceBattery, .unknown: return .critical
-        }
-    }
-
-    private func row(_ label: String, _ value: String) -> some View {
-        GridRow {
-            Text(label).foregroundStyle(.secondary).gridColumnAlignment(.leading)
-            Text(value)
         }
     }
 }
@@ -641,6 +781,18 @@ private struct MacIdentity {
             lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled
         )
     }
+
+    /// "Mac17,2 (A3434)" and "Apple M5", leaving out whatever is unavailable.
+    var detailParts: [String] {
+        var parts: [String] = []
+        var model = modelIdentifier
+        if !modelNumber.isEmpty {
+            model += model.isEmpty ? modelNumber : " (\(modelNumber))"
+        }
+        if !model.isEmpty { parts.append(model) }
+        if !chip.isEmpty { parts.append(chip) }
+        return parts
+    }
 }
 
 // MARK: - Accessories (free)
@@ -658,13 +810,13 @@ private struct AccessoriesCard: View {
             .frame(maxWidth: .infinity, minHeight: 280)
         } else {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Accessories").scaledFont(.headline)
+                Text("Accessories").scaledFont(token: .heading)
                 ForEach(accessories) { accessory in
                     row(accessory)
                     if accessory.id != accessories.last?.id { Divider() }
                 }
                 Text("Accessories report a charge level only, not health or cycles. Levels refresh every couple of minutes.")
-                    .scaledFont(.caption)
+                    .scaledFont(token: .small)
                     .foregroundStyle(.tertiary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -684,18 +836,18 @@ private struct AccessoriesCard: View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: AccessoryFormatting.symbol(for: accessory.kind))
                 .scaledFont(.title3)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.text2)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
-                Text(accessory.name)
+                Text(accessory.name).scaledFont(token: .body)
                 if accessory.isAvailable {
                     // Only when it says more than the big readout on the right
                     // does. A single-cell mouse printed "90%" twice on one row;
                     // AirPods genuinely need the per-bud breakdown.
                     if let levels = detailedLevels(accessory) {
                         Text(levels)
-                            .scaledFont(.caption)
-                            .foregroundStyle(.secondary)
+                            .scaledFont(token: .small)
+                            .foregroundStyle(Theme.text2)
                             .monospacedDigit()
                     }
                     // Pro: projected time till empty, shown only once the sampler
@@ -704,13 +856,13 @@ private struct AccessoriesCard: View {
                     // view-init, so it's never a stale snapshot of the registry.
                     if let seconds = PluginRegistry.shared.accessoryEstimateProvider?(accessory.id) {
                         Text(AccessoryFormatting.timeToEmpty(seconds, kind: accessory.kind))
-                            .scaledFont(.caption)
+                            .scaledFont(token: .small)
                             .foregroundStyle(.tertiary)
                     }
                 } else {
-                    Text("Battery unavailable")
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
+                    Text("Battery Unavailable")
+                        .scaledFont(token: .small)
+                        .foregroundStyle(Theme.text2)
                 }
             }
             Spacer()
@@ -720,7 +872,7 @@ private struct AccessoriesCard: View {
                     // as text on a light window. The bar below keeps the vivid
                     // fill, so the colour signal is not lost.
                     Text("\(lowest)%")
-                        .scaledFont(.title3).monospacedDigit()
+                        .scaledFont(token: .value).monospacedDigit()
                         .foregroundStyle(Theme.levelText(lowest))
                     ProgressView(value: Double(lowest), total: 100)
                         .tint(Theme.level(lowest))

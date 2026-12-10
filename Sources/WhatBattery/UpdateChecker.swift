@@ -83,7 +83,7 @@ final class UpdateChecker: ObservableObject {
 
                 if let error {
                     Self.log.error("Update check failed: \(error.localizedDescription, privacy: .public)")
-                    if visible { self.showAlert(title: "Couldn't check for updates", message: error.localizedDescription) }
+                    if visible { self.showAlert(title: AppInfo.checkFailedTitle, message: error.localizedDescription) }
                     return
                 }
 
@@ -93,7 +93,7 @@ final class UpdateChecker: ObservableObject {
                       let urlString = json["html_url"] as? String,
                       let url = URL(string: urlString),
                       url.scheme == "https" else {
-                    if visible { self.showAlert(title: "Couldn't check for updates", message: "Unexpected response from GitHub.") }
+                    if visible { self.showAlert(title: AppInfo.checkFailedTitle, message: "Unexpected response from GitHub.") }
                     return
                 }
 
@@ -119,7 +119,7 @@ final class UpdateChecker: ObservableObject {
                     self.available = nil
                     if visible {
                         self.showAlert(
-                            title: "You're up to date",
+                            title: AppInfo.upToDateTitle,
                             message: "WhatBattery \(AppInfo.version) is the latest version."
                         )
                     }
@@ -151,7 +151,7 @@ final class UpdateChecker: ObservableObject {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
             guard granted else { return }
             let content = UNMutableNotificationContent()
-            content.title = "WhatBattery \(newVersion) available"
+            content.title = "WhatBattery \(newVersion) Available"
             content.body = "You're on \(currentVersion). Open WhatBattery to update."
             UNUserNotificationCenter.current().add(
                 UNNotificationRequest(identifier: "update-\(newVersion)", content: content, trigger: nil)
@@ -190,7 +190,7 @@ final class UpdateChecker: ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
 
         let alert = NSAlert()
-        alert.messageText = "WhatBattery \(update.version) is available"
+        alert.messageText = AppInfo.updateAvailableTitle(update.version)
         alert.informativeText = "You're on \(AppInfo.version). Install now, or open the release page to read the notes."
         alert.window.level = .floating
         let hasDownload = update.downloadURL != nil

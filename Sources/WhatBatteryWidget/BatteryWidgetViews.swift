@@ -43,7 +43,7 @@ struct BatterySmallView: View {
                 .font(.system(size: 32, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(snapshot.healthColor)
-            Text("Battery health")
+            Text("Battery Health")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text(snapshot.chargeCaption)
@@ -67,7 +67,7 @@ struct BatteryMediumView: View {
                     .font(.system(size: 38, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(snapshot.healthColor)
-                Text("Battery health")
+                Text("Battery Health")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if snapshot.fullChargeCapacitymAh > 0 {
@@ -170,16 +170,16 @@ private extension BatterySnapshot {
         switch chargingState {
         case .charging:
             if let eta = BatteryFormatter.duration(minutes: timeToFullMinutes) {
-                return "\(currentChargePercent)%, \(eta) to full"
+                return "\(currentChargePercent)%, \(eta) to Full"
             }
-            return "\(currentChargePercent)%, charging"
+            return "\(currentChargePercent)%, Charging"
         case .discharging:
             if let eta = BatteryFormatter.duration(minutes: timeToEmptyMinutes) {
-                return "\(currentChargePercent)%, \(eta) left"
+                return "\(currentChargePercent)%, \(eta) Left"
             }
-            return "\(currentChargePercent)%, on battery"
+            return "\(currentChargePercent)%, on Battery"
         case .full:
-            return "Fully charged"
+            return "Fully Charged"
         case .acNoCharge:
             return "\(currentChargePercent)%, on AC"
         }

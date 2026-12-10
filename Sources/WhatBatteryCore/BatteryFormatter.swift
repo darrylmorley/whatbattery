@@ -24,7 +24,7 @@ public enum BatteryFormatter {
     }
 
     public static func percent(_ value: Double?) -> String {
-        guard let value else { return "unknown" }
+        guard let value else { return "Unknown" }
         return "\(Int(value.rounded()))%"
     }
 
@@ -32,7 +32,7 @@ public enum BatteryFormatter {
     /// Health needs the decimal: rounding to a whole number lets 99.5% read as a
     /// misleading "100%" when the full-charge capacity is clearly below design.
     public static func healthPercent(_ value: Double?, locale: Locale = .current) -> String {
-        guard let value else { return "unknown" }
+        guard let value else { return "Unknown" }
         return String(format: "%.1f%%", locale: locale, min(value, 100))
     }
 
@@ -81,7 +81,7 @@ public enum BatteryFormatter {
             return trimmed
         }
         let prefix = trimmed[..<match.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
-        return prefix.isEmpty ? "Charger" : "\(prefix) charger"
+        return prefix.isEmpty ? "Charger" : "\(prefix) Charger"
     }
 
     /// A low-to-high span, "10.6 to 32.8°C". `unit` carries its own leading
@@ -134,7 +134,7 @@ public enum BatteryFormatter {
         // that state, and repeating it here printed it twice.
         switch snapshot.chargingState {
         case .charging, .discharging:
-            if snapshot.powerWatts == 0 { text += ", no reading" }
+            if snapshot.powerWatts == 0 { text += ", No Reading" }
         case .full, .acNoCharge:
             break
         }
@@ -229,19 +229,19 @@ public enum BatteryFormatter {
         var line = "\(snapshot.currentChargePercent)%"
         switch snapshot.chargingState {
         case .charging:
-            line += ", charging"
-            if includeTimeEstimate, let eta = duration(minutes: snapshot.timeToFullMinutes) { line += ", \(eta) to full" }
+            line += ", Charging"
+            if includeTimeEstimate, let eta = duration(minutes: snapshot.timeToFullMinutes) { line += ", \(eta) to Full" }
         case .discharging:
-            line += ", on battery"
+            line += ", on Battery"
             // The battery's own critical flag, not our low-charge threshold: the
             // gauge decides this from voltage under load, so it can fire at a
             // percentage that still looks comfortable.
-            if snapshot.atCriticalLevel { line += ", critically low" }
-            if includeTimeEstimate, let eta = duration(minutes: snapshot.timeToEmptyMinutes) { line += ", \(eta) remaining" }
+            if snapshot.atCriticalLevel { line += ", Critically Low" }
+            if includeTimeEstimate, let eta = duration(minutes: snapshot.timeToEmptyMinutes) { line += ", \(eta) Remaining" }
         case .full:
-            line += ", fully charged"
+            line += ", Fully Charged"
         case .acNoCharge:
-            line += ", on AC (not charging)"
+            line += ", on AC (Not Charging)"
         }
         return line
     }
@@ -253,10 +253,10 @@ public enum BatteryFormatter {
         switch snapshot.chargingState {
         case .charging:
             guard let value = duration(minutes: snapshot.timeToFullMinutes) else { return nil }
-            return ("Time to full", value)
+            return ("Time to Full", value)
         case .discharging:
             guard let value = duration(minutes: snapshot.timeToEmptyMinutes) else { return nil }
-            return ("Time remaining", value)
+            return ("Time Remaining", value)
         case .full, .acNoCharge:
             return nil
         }

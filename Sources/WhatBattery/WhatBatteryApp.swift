@@ -79,6 +79,73 @@ final class MenuActions {
     var setPopoverSticky: (Bool) -> Void = { _ in }
 }
 
+#if DEBUG
+/// Development-only launch arguments for screen captures that must stay on
+/// the laptop's built-in display, leave the focus where it is, and not switch
+/// the system appearance. None of this is compiled into release builds.
+enum DebugLaunch {
+    private static var arguments: [String] { ProcessInfo.processInfo.arguments }
+
+    /// `-WhatBatteryBuiltInDisplay`: windows and the popover open on the
+    /// built-in display, and the app does not activate.
+    static var builtInDisplay: Bool { arguments.contains("-WhatBatteryBuiltInDisplay") }
+
+    /// `-WhatBatteryLogStatusItemScreen`: logs which display holds the
+    /// status item, to stderr.
+    static var logStatusItemScreen: Bool { arguments.contains("-WhatBatteryLogStatusItemScreen") }
+
+    /// `-WhatBatteryAppearance light|dark`.
+    static var appearance: NSAppearance? {
+        guard let index = arguments.firstIndex(of: "-WhatBatteryAppearance"),
+              arguments.indices.contains(index + 1) else { return nil }
+        switch arguments[index + 1] {
+        case "light": return NSAppearance(named: .aqua)
+        case "dark": return NSAppearance(named: .darkAqua)
+        default: return nil
+        }
+    }
+
+    /// `-WhatBatteryTab mac|apps|charging|sleep|iDevice|accessories|history`:
+    /// the window opens on that tab.
+    static var tab: String? { value(after: "-WhatBatteryTab") }
+
+    /// `-WhatBatteryPopoverSettings`: the popover opens on its settings pane.
+    static var popoverSettings: Bool { arguments.contains("-WhatBatteryPopoverSettings") }
+
+    private static func value(after flag: String) -> String? {
+        guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
+    }
+
+    static var builtInScreen: NSScreen? {
+        NSScreen.screens.first { screen in
+            let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+            return number.map { CGDisplayIsBuiltin($0) != 0 } ?? false
+        }
+    }
+
+    /// An invisible 1 pt window just under the built-in display's menu bar,
+    /// near its right end where status items sit, for the popover to anchor
+    /// to. The popover itself is the real one.
+    static func builtInMenuBarAnchor() -> NSWindow? {
+        guard let screen = builtInScreen else { return nil }
+        let visible = screen.visibleFrame
+        let window = NSWindow(
+            contentRect: NSRect(x: visible.maxX - 220, y: visible.maxY - 1, width: 1, height: 1),
+            styleMask: .borderless,
+            backing: .buffered,
+            defer: false
+        )
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.level = .statusBar
+        window.isReleasedWhenClosed = false
+        window.orderFrontRegardless()
+        return window
+    }
+}
+#endif
+
 /// Owns the menu bar status item and the main window. Menu-bar-only app
 /// (`.accessory`: no Dock icon, no app menu).
 @MainActor
@@ -157,6 +224,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .debounce(for: .milliseconds(100), scheduler: RunLoop.main)
             .sink { _ in rebuild() }
             .store(in: &cancellables)
+
+        #if DEBUG
+        // Development only: light or dark inside the app, so a capture does
+        // not have to switch the system appearance (which changes every
+        // screen). The popover follows NSApp's appearance already.
+        if let appearance = DebugLaunch.appearance {
+            NSApp.appearance = appearance
+        }
+        // Development only: open the main window at launch, through the same
+        // call the popover's "Open WhatBattery" row makes, so the window can be
+        // checked where clicking the menu bar item is not possible. Not
+        // compiled into release builds.
+        if ProcessInfo.processInfo.arguments.contains("-WhatBatteryOpenWindow") {
+            MenuActions.shared.openMainWindow()
+        }
+        // Same idea for the popover: opened under the status item button,
+        // without activating the app, so a capture does not take focus.
+        // Deferred until the menu bar has placed the button. Not the same as
+        // a click: the app stays inactive and the popover never becomes key,
+        // so check focus or dismissal behaviour with a real click.
+        // With -WhatBatteryBuiltInDisplay the same popover opens under a
+        // stand-in anchor at the built-in display's menu bar instead, without
+        // activating the app.
+        if ProcessInfo.processInfo.arguments.contains("-WhatBatteryOpenPopover") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                guard let self else { return }
+                let anchorView: NSView
+                if DebugLaunch.builtInDisplay, let anchor = DebugLaunch.builtInMenuBarAnchor(),
+                   let content = anchor.contentView {
+                    self.debugPopoverAnchor?.close()
+                    self.debugPopoverAnchor = anchor
+                    anchorView = content
+                } else if let button = self.statusItem.button {
+                    anchorView = button
+                } else {
+                    FileHandle.standardError.write(Data("no popover anchor: the status item has no button\n".utf8))
+                    return
+                }
+                self.showPopover(relativeTo: anchorView, activate: false)
+                // Logs where the popover landed against the anchor it used:
+                // under a new SDK a popover that shrinks after opening keeps
+                // its bottom edge, leaving a gap below the menu bar.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak anchorView] in
+                    guard let popoverWindow = self?.popover.contentViewController?.view.window else {
+                        FileHandle.standardError.write(Data("frame log: the popover has no window (not shown, or closed)\n".utf8))
+                        return
+                    }
+                    guard let anchor = anchorView?.window?.frame else {
+                        FileHandle.standardError.write(Data("frame log: the anchor has no window\n".utf8))
+                        return
+                    }
+                    FileHandle.standardError.write(Data(
+                        "anchor window frame \(anchor), popover window frame \(popoverWindow.frame), gap \(anchor.minY - popoverWindow.frame.maxY)\n".utf8
+                    ))
+                }
+            }
+        }
+        if DebugLaunch.logStatusItemScreen {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                let window = self?.statusItem.button?.window
+                let screen = window?.screen
+                let number = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+                FileHandle.standardError.write(Data(
+                    "status item window frame \(window?.frame ?? .zero), screen \(screen?.frame ?? .zero), built-in \(number.map { CGDisplayIsBuiltin($0) != 0 } ?? false)\n".utf8
+                ))
+            }
+        }
+        #endif
     }
 
     // MARK: - Status item
@@ -298,6 +433,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             popover.performClose(sender)
             return
         }
+        showPopover(relativeTo: sender, activate: true)
+    }
+
+    /// Opens the popover under `anchor`: the status item button, or in a
+    /// DEBUG capture a stand-in on another display.
+    private func showPopover(relativeTo anchor: NSView, activate: Bool) {
         // Recreate the content each open so the popover always starts on the main
         // pane (rather than relying on a SwiftUI lifecycle reset, which an NSPopover
         // does not fire reliably for a reused hosting controller). Start transient;
@@ -306,14 +447,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Size against the display holding the status item, not NSScreen.main
         // (the focused display), so a popover opened on a short secondary screen
         // is bounded by that screen rather than by a taller primary one.
-        let available = sender.window?.screen?.visibleFrame.height
+        let available = anchor.window?.screen?.visibleFrame.height
         popover.contentViewController = NSHostingController(
             rootView: MenuContentView(monitor: monitor, availableHeight: available)
         )
-        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        // A popover defaults to the vibrant appearance, which blends the
+        // label colours with whatever is behind it and leaves the text a
+        // washed grey. The plain light or dark appearance draws it solid.
+        matchPopoverAppearance()
+        popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        guard activate else { return }
         NSApp.activate(ignoringOtherApps: true)
         popover.contentViewController?.view.window?.makeKey()
     }
+
+    #if DEBUG
+    /// Keeps the DEBUG built-in-display popover anchor alive while shown.
+    private var debugPopoverAnchor: NSWindow?
+    #endif
+
+    /// Plain light or dark, following the system, and re-applied if the
+    /// system switches while the popover is open.
+    private func matchPopoverAppearance() {
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        popover.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        if appearanceObservation == nil {
+            appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
+                Task { @MainActor in self?.matchPopoverAppearance() }
+            }
+        }
+    }
+
+    private var appearanceObservation: NSKeyValueObservation?
 
     func closePopover() {
         popover.performClose(nil)
@@ -377,11 +542,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // a smaller opening size would be silently corrected up to the
             // SwiftUI minimum on the next run-loop tick anyway, but opening at
             // the right size avoids a visible snap on first launch.
-            let window = makeWindow(title: "WhatBattery", width: 840, height: 880, resizable: true) {
+            let window = makeWindow(title: "WhatBattery", width: 840, height: 880, resizable: true, unifiedSidebar: true) {
                 MainWindowView(monitor: monitor)
             }
             mainWindow = window
+            #if DEBUG
+            if DebugLaunch.builtInDisplay, let screen = DebugLaunch.builtInScreen {
+                // Full height, so a capture shows as much of a long tab as fits.
+                let visible = screen.visibleFrame
+                let width = window.frame.width
+                window.setFrame(NSRect(x: visible.midX - width / 2, y: visible.minY, width: width, height: visible.height), display: false)
+            }
+            #endif
         }
+        #if DEBUG
+        // A capture on the built-in display must not take focus from
+        // whatever is being typed into on another screen.
+        if DebugLaunch.builtInDisplay {
+            mainWindow?.orderFrontRegardless()
+            return
+        }
+        #endif
         NSApp.activate(ignoringOtherApps: true)
         mainWindow?.makeKeyAndOrderFront(nil)
     }
@@ -408,10 +589,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         width: CGFloat,
         height: CGFloat,
         resizable: Bool,
+        unifiedSidebar: Bool = false,
         @ViewBuilder content: () -> Content
     ) -> NSWindow {
         var style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable]
         if resizable { style.insert(.resizable) }
+        // The WhatX window: content runs under a transparent title bar, so the
+        // sidebar reaches the top edge with the window buttons inside it,
+        // instead of sitting below a separate grey bar.
+        if unifiedSidebar { style.insert(.fullSizeContentView) }
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: height),
             styleMask: style,
@@ -420,6 +606,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         window.title = title
         window.isReleasedWhenClosed = false
+        if unifiedSidebar {
+            window.titlebarAppearsTransparent = true
+            // The content draws its own left-aligned page header in the
+            // title bar's band; the centred title would sit on top of it.
+            window.titleVisibility = .hidden
+            window.toolbarStyle = .unified
+        }
         let hosting = NSHostingController(rootView: content())
         window.contentViewController = hosting
         // Assigning the hosting controller resizes the window to the SwiftUI

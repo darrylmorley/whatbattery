@@ -20,12 +20,19 @@ struct MenuContentView: View {
     @AppStorage(Self.solidBackgroundKey) private var solidBackground = false
     // Which pane the popover shows. Settings opens here as a pane rather than a
     // separate window. Reset to the main pane whenever the popover closes.
-    @State private var pane: Pane = .main
+    @State private var pane: Pane = Self.initialPane
     // The main pane's own height with nothing stretched, measured from a hidden
     // copy (see `body`). Nil until the first layout.
     @State private var naturalHeight: CGFloat?
 
     private enum Pane { case main, settings }
+
+    private static var initialPane: Pane {
+        #if DEBUG
+        if DebugLaunch.popoverSettings { return .settings }
+        #endif
+        return .main
+    }
 
     private var tempUnit: BatteryFormatter.TemperatureUnit {
         temperatureUnit == "F" ? .fahrenheit : .celsius
@@ -62,16 +69,20 @@ struct MenuContentView: View {
             if solidBackground {
                 Color(nsColor: .windowBackgroundColor)
                     .ignoresSafeArea()
+            } else {
+                Theme.popoverGlass
+                    .ignoresSafeArea()
             }
         }
+        .foregroundStyle(Theme.text)
         .environment(\.fontScale, FontScale.clamp(fontScale))
     }
 
     /// Sized to the main pane's measured content, and capped so a long
     /// accessory list scrolls instead of running off-screen. The Settings form
     /// fits itself to whatever height this gives (see `settingsPane`).
-    private static let popoverMaxHeight: CGFloat = 560
-    private static let popoverBaseWidth: CGFloat = 340
+    private static let popoverMaxHeight: CGFloat = 640
+    private static let popoverBaseWidth: CGFloat = 360
     /// Inset on every side of both panes. The measured height excludes it.
     private static let panePadding: CGFloat = 12
     /// Used only before the first measurement lands.
@@ -90,8 +101,8 @@ struct MenuContentView: View {
         // and the fallback need scaling.
         let content = naturalHeight.map { $0 + Self.panePadding * 2 } ?? Self.fallbackHeight * scale
         let wanted = min(Self.popoverMaxHeight * scale, content)
-        // The 560 cap is measured at 100% text, so scaling it lets a full
-        // accessory list at 140% ask for 784pt, which overflows a short display.
+        // The height cap is measured at 100% text, so scaling it lets a full
+        // accessory list at 140% ask for 896pt, which overflows a short display.
         // The screen gets the final say. Losing height is safe rather than
         // clipping: the accessory list is the only flexible row in `mainPane`,
         // so a shorter frame shrinks its ScrollView and the battery header and
@@ -114,9 +125,8 @@ struct MenuContentView: View {
     /// `scrollsAccessories: false` lays the accessory list out in full, for the
     /// hidden copy that measures the pane's natural height.
     private func mainPaneContent(scrollsAccessories: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("WhatBattery")
-                .scaledFont(.headline)
+        VStack(alignment: .leading, spacing: 8) {
+            titleBar
 
             // Same freshness-bounded fallback as the window's overview, and the
             // desktop branch gates on the latched hasBattery, not on a nil
@@ -124,23 +134,24 @@ struct MenuContentView: View {
             // read miss at launch could otherwise show "No battery" with a
             // perfectly real DC-in line under it.
             if let snapshot = monitor.displaySnapshot {
-                header(snapshot)
-                Divider()
+                glance(snapshot)
                 details(snapshot)
             } else if monitor.hasBattery {
                 Text("Battery reading unavailable right now")
-                    .foregroundStyle(.secondary)
+                    .scaledFont(token: .body)
+                    .foregroundStyle(Theme.text2)
                     .padding(.vertical, 4)
             } else {
                 Text("No battery on this Mac")
-                    .foregroundStyle(.secondary)
+                    .scaledFont(token: .body)
+                    .foregroundStyle(Theme.text2)
                     .padding(.vertical, 4)
                 // Desktop: the DC-in rail is still worth a line, matching the
                 // CLI's no-battery fallback.
                 if let power = monitor.systemPower {
                     Text("DC-in: " + BatteryFormatter.dcInPower(watts: power.watts, volts: power.volts, amps: power.amps))
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
+                        .scaledFont(token: .small)
+                        .foregroundStyle(Theme.text2)
                         .monospacedDigit()
                 }
             }
@@ -148,23 +159,24 @@ struct MenuContentView: View {
             if monitor.accessories.isEmpty {
                 Spacer(minLength: 0)
             } else {
-                Divider()
-                Text("Accessories")
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                if scrollsAccessories {
-                    // Scrolls when the list is long, so the battery header above
-                    // and the footer below stay put.
-                    ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Accessories")
+                        .scaledFont(token: .heading)
+                        .foregroundStyle(Theme.text)
+                    if scrollsAccessories {
+                        // Scrolls when the list is long, so the battery tiles
+                        // above and the footer below stay put.
+                        ScrollView {
+                            accessoriesList
+                        }
+                        .frame(maxHeight: .infinity)
+                    } else {
                         accessoriesList
                     }
-                    .frame(maxHeight: .infinity)
-                } else {
-                    accessoriesList
                 }
+                .glassCard()
             }
 
-            Divider()
             footer
         }
     }
@@ -176,7 +188,7 @@ struct MenuContentView: View {
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .help("Back")
-                Text("Settings").scaledFont(.headline)
+                Text("Settings").scaledFont(token: .heading)
                 Spacer()
             }
             // Fit the form to the popover height (which the accessory list sizes),
@@ -203,42 +215,161 @@ struct MenuContentView: View {
 
     // MARK: - Sections
 
-    @ViewBuilder
-    private func header(_ snapshot: BatterySnapshot) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(BatteryFormatter.healthPercent(snapshot.healthPercent))
-                .scaledFont(size: 34, weight: .semibold, design: .rounded)
-                .monospacedDigit()
+    /// The WhatX popover header: app tile, name, a one-line status, and
+    /// Settings on the right. Same layout in every WhatX app.
+    private var titleBar: some View {
+        HStack(spacing: 11) {
+            appTile
             VStack(alignment: .leading, spacing: 1) {
-                Text("Battery health")
-                    .foregroundStyle(.secondary)
-                // Capacity detail is Pro; the free dropdown shows the percentage.
-                if proStatus.isUnlocked, snapshot.fullChargeCapacitymAh > 0, snapshot.designCapacitymAh > 0 {
-                    Text("\(BatteryFormatter.milliampHours(snapshot.fullChargeCapacitymAh)) of \(BatteryFormatter.milliampHours(snapshot.designCapacitymAh))")
-                        .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
+                Text("WhatBattery")
+                    .scaledFont(token: .title)
+                    .tracking(Theme.tightTracking)
+                if let status = headerStatus {
+                    Text(status)
+                        .scaledFont(token: .detail)
+                        .foregroundStyle(Theme.text2)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
             }
-            Spacer()
+            Spacer(minLength: 8)
+            Button(action: showSettings) {
+                Image(systemName: "gearshape")
+                    .scaledFont(size: 14)
+                    .frame(width: 28, height: 28)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .help("Settings")
+            .accessibilityLabel("Settings")
+            .padding(3)
+            .background(Theme.fill, in: .capsule)
         }
+        // With the pane's own 12, this puts the header 14 from the sides and
+        // top, and 12 above the tiles once the stack's 8 spacing is added.
+        .padding(.horizontal, 2)
+        .padding(.top, 2)
+        .padding(.bottom, 4)
+    }
 
-        if let health = snapshot.healthPercent {
-            HealthBar(percent: health)
+    /// The app's own tile: the menu bar glyph, white on a dark rounded square,
+    /// the same in light and dark mode.
+    private var appTile: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return Image(systemName: MenuBarGlyph.symbolName(for: monitor.snapshot))
+            .scaledFont(size: 17, weight: .medium)
+            .foregroundStyle(.white)
+            .frame(width: 32, height: 32)
+            .background(
+                LinearGradient(
+                    colors: [Color(red: 0x3A / 255, green: 0x3A / 255, blue: 0x40 / 255),
+                             Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x20 / 255)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                in: shape
+            )
+            .overlay(shape.strokeBorder(.white.opacity(0.25), lineWidth: 0.5))
+            .accessibilityHidden(true)
+    }
+
+    /// The same charge-state text the Charge tile shows ("Fully charged"), or
+    /// nothing before the first reading.
+    private var headerStatus: String? {
+        monitor.displaySnapshot.flatMap(Self.chargeState)
+    }
+
+    /// The state half of the charge line, capitalised: "82%, charging" gives
+    /// "Charging". Nil when the line does not lead with the percentage.
+    private static func chargeState(_ snapshot: BatterySnapshot) -> String? {
+        let percent = "\(snapshot.currentChargePercent)%"
+        let line = BatteryFormatter.chargeLine(snapshot, includeTimeEstimate: false)
+        guard line.hasPrefix(percent + ", ") else { return nil }
+        let state = line.dropFirst(percent.count + 2)
+        return state.prefix(1).uppercased() + state.dropFirst()
+    }
+
+    /// Charge, health, power and temperature as a two-by-two grid of tiles.
+    private func glance(_ snapshot: BatterySnapshot) -> some View {
+        Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+            GridRow {
+                chargeTile(snapshot)
+                healthTile(snapshot)
+            }
+            GridRow {
+                // The reading large, the charger under it: the combined line
+                // ("0.0 W  (96W charger)") was too long for a tile.
+                GlanceTile(
+                    "Power",
+                    value: BatteryFormatter.powerLine(snapshot, includeAdapter: false),
+                    detail: snapshot.adapter?.label.map(BatteryFormatter.chargerName),
+                    systemImage: "powerplug.fill",
+                    iconColor: Theme.textColor(.info),
+                    isIdle: GlanceIdle.power(snapshot)
+                )
+                GlanceTile(
+                    "Temperature",
+                    value: BatteryFormatter.temperature(snapshot.temperatureCelsius, unit: tempUnit),
+                    systemImage: "thermometer.medium",
+                    iconColor: Theme.purple,
+                    isIdle: GlanceIdle.temperature(snapshot)
+                )
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func chargeTile(_ snapshot: BatterySnapshot) -> some View {
+        // The percentage big, the state ("Charging", "On battery") under it.
+        GlanceTile(
+            "Charge",
+            value: "\(snapshot.currentChargePercent)%",
+            detail: Self.chargeState(snapshot),
+            systemImage: snapshot.chargingState == .charging ? "bolt.fill" : "battery.75percent",
+            iconColor: Theme.levelText(snapshot.currentChargePercent)
+        )
+    }
+
+    private func healthTile(_ snapshot: BatterySnapshot) -> some View {
+        // Capacity detail is Pro; the free popover shows the percentage.
+        let capacity: String? = {
+            guard proStatus.isUnlocked, snapshot.fullChargeCapacitymAh > 0, snapshot.designCapacitymAh > 0 else { return nil }
+            return "\(BatteryFormatter.milliampHours(snapshot.fullChargeCapacitymAh)) of \(BatteryFormatter.milliampHours(snapshot.designCapacitymAh))"
+        }()
+        return GlanceTile(
+            "Battery Health",
+            value: BatteryFormatter.healthPercent(snapshot.healthPercent),
+            detail: capacity,
+            systemImage: "heart.fill",
+            iconColor: snapshot.healthPercent.map(Theme.healthText) ?? Theme.text2
+        ) {
+            if let health = snapshot.healthPercent {
+                HealthBar(percent: health, compact: true)
+                    .padding(.top, 8)
+            }
         }
     }
 
     @ViewBuilder
     private func details(_ snapshot: BatterySnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            row("Charge", BatteryFormatter.chargeLine(snapshot, includeTimeEstimate: false))
+        // One card of rows split by hairlines, rather than loose lines of text.
+        VStack(alignment: .leading, spacing: 0) {
             if let estimate = BatteryFormatter.timeEstimate(snapshot) {
                 row(estimate.label, estimate.value)
+                hairline
             }
             row("Cycles", "\(snapshot.cycleCount)")
-            row("Temperature", BatteryFormatter.temperature(snapshot.temperatureCelsius, unit: tempUnit))
-            row("Power", powerText(snapshot))
+            hairline
             row("Voltage", BatteryFormatter.voltage(snapshot.voltageMillivolts))
         }
+        .glassCard(padding: 0)
+    }
+
+    private var hairline: some View {
+        Rectangle()
+            .fill(Theme.separator)
+            .frame(height: 0.5)
+            .padding(.horizontal, 12)
     }
 
     private var accessoriesList: some View {
@@ -247,7 +378,7 @@ struct MenuContentView: View {
                 HStack(spacing: 8) {
                     Image(systemName: AccessoryFormatting.symbol(for: accessory.kind))
                         .frame(width: 18)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.text2)
                     Text(accessory.name)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -256,53 +387,65 @@ struct MenuContentView: View {
                         Text(AccessoryFormatting.levels(accessory))
                             .monospacedDigit()
                     } else {
-                        Text("Battery unavailable")
-                            .foregroundStyle(.secondary)
+                        Text("Battery Unavailable")
+                            .foregroundStyle(Theme.text2)
                     }
                 }
-                .scaledFont(.callout)
+                .scaledFont(token: .body)
             }
         }
     }
 
-    @ViewBuilder
+    /// The footer rows in one card, like the other areas of the popover, with
+    /// the details card's hairline between rows.
     private var footer: some View {
-        // Plugin-contributed rows (e.g. "Lifetime Analyzer…"). Empty until a
-        // plugin registers one.
-        ForEach(PluginRegistry.shared.menuItems) { item in
-            Button(item.title) { item.action() }
-                .buttonStyle(.borderless)
-        }
-        HStack(spacing: 12) {
-            iconButton("macwindow", title: "Open", help: "Open WhatBattery") {
+        VStack(alignment: .leading, spacing: 0) {
+            menuRow("macwindow", "Open WhatBattery") {
                 MenuActions.shared.openMainWindow()
             }
-            iconButton("gearshape", title: "Settings", help: "Settings") {
-                showSettings()
+            // Plugin-contributed rows (e.g. "Lifetime Analyzer…"). Empty until a
+            // plugin registers one.
+            ForEach(PluginRegistry.shared.menuItems) { item in
+                hairline
+                menuRow(nil, item.title) { item.action() }
             }
-            iconButton("power", title: "Quit", help: "Quit WhatBattery") {
+            hairline
+            // The version sits over the Quit row's trailing end, so the row's
+            // hover fill spans the card while the version stays its own link.
+            menuRow("power", "Quit WhatBattery") {
                 NSApplication.shared.terminate(nil)
             }
-            Spacer()
-            if let update = updates.available {
-                // An update is available: nudge to the main window, where the
-                // banner hosts the install flow (the popover is transient and
-                // would dismiss mid-install).
-                Button("Update to v\(update.version)") {
-                    MenuActions.shared.openMainWindow()
-                }
-                .buttonStyle(.borderless)
-                .scaledFont(.caption)
-                .help("Open WhatBattery to install the update")
-            } else {
-                // Clickable version, opens the GitHub release notes for this build.
-                Link("v\(Self.appVersion)", destination: Self.releaseURL)
-                    .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
-                    .help("Release notes on GitHub")
+            .overlay(alignment: .trailing) {
+                footerTrailing
+                    .padding(.trailing, 12)
             }
         }
-        .padding(.top, 2)
+        // Square row fills, cut to the card's corners.
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.tile, style: .continuous))
+        .glassCard(padding: 0)
+    }
+
+    @ViewBuilder
+    private var footerTrailing: some View {
+        if let update = updates.available {
+            // An update is available: nudge to the main window, where the
+            // banner hosts the install flow (the popover is transient and
+            // would dismiss mid-install).
+            Button("Update to v\(update.version)") {
+                MenuActions.shared.openMainWindow()
+            }
+            .buttonStyle(.borderless)
+            .scaledFont(token: .detail)
+            .help("Open WhatBattery to install the update")
+            .fixedSize()
+        } else {
+            // Clickable version, opens the GitHub release notes for this build.
+            Link("v\(Self.appVersion)", destination: Self.releaseURL)
+                .scaledFont(token: .detail)
+                .foregroundStyle(Theme.text2)
+                .help("Release notes on GitHub")
+                .fixedSize()
+        }
     }
 
     /// The app version from the bundle, falling back to a dev string.
@@ -315,45 +458,55 @@ struct MenuContentView: View {
     /// tag, so this links to the releases list instead.
     static var releaseURL: URL { AppInfo.releaseURL }
 
-    // An icon with a short caption under it. The icons used to stand alone,
-    // named only by their tooltips. The caption sits under the icon rather than
-    // beside it so the row still fits the "Update to vX" button on the right.
-    // `help` is the tooltip and the VoiceOver label, which keeps the longer name.
-    private func iconButton(_ symbol: String, title: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Image(systemName: symbol)
-                    .scaledFont(size: 15)
-                    .frame(height: 18)
-                Text(title)
-                    .scaledFont(.caption2)
-            }
-            .frame(minWidth: 36)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.borderless)
-        .help(help)
-        .accessibilityLabel(help)
+    /// A full-width menu row: icon, title, hover highlight.
+    private func menuRow(_ symbol: String?, _ title: String, action: @escaping () -> Void) -> some View {
+        MenuRowButton(symbol: symbol, title: title, action: action)
     }
 
     // MARK: - Row helper
 
     private func row(_ label: String, _ value: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
-                .foregroundStyle(.secondary)
-                .frame(width: 92, alignment: .leading)
+                .foregroundStyle(Theme.text2)
+            Spacer(minLength: 8)
             Text(value)
-                .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
+                .fontWeight(.medium)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
         }
-        .scaledFont(.callout)
+        .scaledFont(token: .body)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
     }
+}
 
-    // MARK: - Formatting
+/// A footer row of the popover, with the WhatX hover highlight.
+private struct MenuRowButton: View {
+    let symbol: String?
+    let title: String
+    let action: () -> Void
 
-    private func powerText(_ snapshot: BatterySnapshot) -> String {
-        BatteryFormatter.powerLine(snapshot)
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                // 13 pt draws these symbols about 16 pt across.
+                Image(systemName: symbol ?? "chevron.right")
+                    .scaledFont(size: 13)
+                    .foregroundStyle(Theme.text2)
+                    .frame(width: 16)
+                    .opacity(symbol == nil ? 0 : 1)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .scaledFont(token: .body)
+                Spacer(minLength: 0)
+            }
+            // The card's inner side padding, as in the details rows.
+            .padding(.horizontal, 12)
+            .frame(height: 34)
+        }
+        // A row inside the footer card: a square fill that the card clips to
+        // its corners, and no shrink on press.
+        .buttonStyle(HoverPressStyle(cornerRadius: 0, scalesOnPress: false))
     }
-
 }

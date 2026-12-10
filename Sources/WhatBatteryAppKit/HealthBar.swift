@@ -17,12 +17,20 @@ public struct HealthBar: View {
 
     private static let thresholdText = "\(Int((serviceThreshold * 100).rounded()))%"
 
-    private static let trackHeight: CGFloat = 6
-    private static let tickHeight: CGFloat = 12
     private static let tickWidth: CGFloat = 1.5
 
-    public init(percent: Double) {
+    private let compact: Bool
+    private let trackHeight: CGFloat
+    private let tickHeight: CGFloat
+
+    /// `compact` is the slimmer 4 pt bar that fits inside a popover tile. It
+    /// takes only the track's height (the tick stands out above and below
+    /// it) and has no caption, so it adds as little as possible to the tile.
+    public init(percent: Double, compact: Bool = false) {
         self.percent = percent
+        self.compact = compact
+        self.trackHeight = compact ? 4 : 6
+        self.tickHeight = compact ? 10 : 12
     }
 
     public var body: some View {
@@ -30,16 +38,18 @@ public struct HealthBar: View {
             bar
             // The tick used to be explained only by a hover tooltip, so most
             // people saw an unlabelled mark. The caption sits centred under it.
-            TickLabelLayout(fraction: Self.serviceThreshold) {
-                Text(Self.thresholdText)
-                    .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
+            if !compact {
+                TickLabelLayout(fraction: Self.serviceThreshold) {
+                    Text(Self.thresholdText)
+                        .scaledFont(token: .small)
+                        .foregroundStyle(Theme.text2)
+                        .monospacedDigit()
+                }
             }
         }
         .help("The mark is \(Self.thresholdText), Apple's service threshold.")
         .accessibilityElement()
-        .accessibilityLabel("Battery health")
+        .accessibilityLabel("Battery Health")
         .accessibilityValue("\(Int(percent.rounded())) percent")
     }
 
@@ -48,24 +58,26 @@ public struct HealthBar: View {
             let fraction = min(max(percent, 0), 100) / 100
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(.quaternary)
-                    .frame(height: Self.trackHeight)
+                    .fill(Theme.fill)
+                    .frame(height: trackHeight)
                 // The floor keeps a sliver of fill visible at very low health,
                 // but only above zero: a 0% battery must render an empty track,
                 // not the same blob a 2% one gets.
                 if fraction > 0 {
                     Capsule()
                         .fill(Theme.health(percent))
-                        .frame(width: max(Self.trackHeight, geo.size.width * fraction), height: Self.trackHeight)
+                        .frame(width: max(trackHeight, geo.size.width * fraction), height: trackHeight)
                 }
                 Rectangle()
                     .fill(.secondary)
-                    .frame(width: Self.tickWidth, height: Self.tickHeight)
+                    .frame(width: Self.tickWidth, height: tickHeight)
                     .offset(x: geo.size.width * Self.serviceThreshold - Self.tickWidth / 2)
             }
-            .frame(height: Self.tickHeight)
+            .frame(height: tickHeight)
         }
-        .frame(height: Self.tickHeight)
+        .frame(height: tickHeight)
+        // Compact: lay out at the track's height and let the tick overhang.
+        .frame(height: compact ? trackHeight : tickHeight)
     }
 }
 

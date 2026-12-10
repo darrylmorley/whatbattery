@@ -33,9 +33,12 @@ public struct SectionCard<Content: View, Accessory: View>: View {
                         Label {
                             Text(title)
                         } icon: {
-                            if let systemImage { Image(systemName: systemImage) }
+                            if let systemImage {
+                                Image(systemName: systemImage)
+                                    .foregroundStyle(Theme.textColor(.info))
+                            }
                         }
-                        .scaledFont(.headline)
+                        .scaledFont(token: .heading)
                     }
                     Spacer(minLength: 12)
                     accessory
@@ -43,13 +46,14 @@ public struct SectionCard<Content: View, Accessory: View>: View {
             }
             content
         }
-        .padding(16)
+        .padding(Theme.Spacing.large)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.cardSurface, in: .rect(cornerRadius: Theme.cardCornerRadius))
+        .background(Theme.cardSurface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: Theme.cardCornerRadius)
-                .strokeBorder(Theme.cardBorder, lineWidth: 1)
+            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                .strokeBorder(Theme.cardBorder, lineWidth: 0.5)
         )
+        .shadow(color: .black.opacity(0.03), radius: 1, y: 1)
     }
 }
 

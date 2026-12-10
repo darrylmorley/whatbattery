@@ -26,14 +26,14 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("General") {
-                Toggle("Launch at login", isOn: Binding(
+            FormSection("General") {
+                Toggle("Launch at Login", isOn: Binding(
                     get: { launchAtLogin.isEnabled },
                     set: { launchAtLogin.set($0) }
                 ))
                 if let message = launchAtLoginNote {
                     Text(message)
-                        .scaledFont(.caption)
+                        .scaledFont(token: .small)
                         .foregroundStyle(.secondary)
                 }
                 Picker("Menu bar shows", selection: $menuBarBadge) {
@@ -49,10 +49,10 @@ struct SettingsView: View {
             }
             .pickerStyle(.inline)
 
-            Section("Appearance") {
+            FormSection("Appearance") {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("Font size")
+                        Text("Font Size")
                         Spacer()
                         Text(verbatim: "\(Int(((draggedScale ?? fontScale) * 100).rounded()))%")
                             .foregroundStyle(.secondary)
@@ -108,11 +108,11 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Toggle("Solid window background", isOn: $solidPopoverBackground)
+                Toggle("Solid Window Background", isOn: $solidPopoverBackground)
             }
 
-            Section("Software Update") {
-                Toggle("Notify me about new versions", isOn: $notifyOnUpdates)
+            FormSection("Software Update") {
+                Toggle("Notify Me About New Versions", isOn: $notifyOnUpdates)
                 HStack {
                     Button(updates.isChecking ? "Checking…" : "Check Now") {
                         updates.check(silent: false)
@@ -120,7 +120,7 @@ struct SettingsView: View {
                     .disabled(updates.isChecking)
                     Spacer()
                     Text(updateStatusText)
-                        .scaledFont(.caption)
+                        .scaledFont(token: .small)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -129,6 +129,9 @@ struct SettingsView: View {
                 build()
             }
         }
+        // Row labels, toggles and pickers take body at the user's text scale;
+        // without this they stay at the system's fixed 13 pt.
+        .scaledFont(token: .body)
         .formStyle(.grouped)
         .environment(\.fontScale, FontScale.clamp(fontScale))
         // Embedded in the popover: a bounded height matching the popover, scrolling
@@ -161,7 +164,7 @@ struct SettingsView: View {
     /// the current version (the everyday "you're up to date" reassurance).
     private var updateStatusText: String {
         if let update = updates.available {
-            return "Update available: v\(update.version)"
+            return "Update Available: v\(update.version)"
         }
         return "WhatBattery v\(AppInfo.version)"
     }

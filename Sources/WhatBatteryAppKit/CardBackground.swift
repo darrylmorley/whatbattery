@@ -15,10 +15,10 @@ public struct CardBackground: ViewModifier {
     public func body(content: Content) -> some View {
         content
             .padding(12)
-            .background(Theme.cardSurface, in: .rect(cornerRadius: Theme.cardCornerRadius))
+            .background(Theme.cardSurface, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: Theme.cardCornerRadius)
-                    .strokeBorder(Theme.cardBorder, lineWidth: 1)
+                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
+                    .strokeBorder(Theme.cardBorder, lineWidth: 0.5)
             )
     }
 }

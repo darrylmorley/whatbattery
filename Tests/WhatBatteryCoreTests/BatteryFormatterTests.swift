@@ -19,7 +19,7 @@ final class BatteryFormatterTests: XCTestCase {
     }
 
     func testHealthPercentUnknown() {
-        XCTAssertEqual(BatteryFormatter.healthPercent(nil, locale: posixLocale), "unknown")
+        XCTAssertEqual(BatteryFormatter.healthPercent(nil, locale: posixLocale), "Unknown")
     }
 
     func testHealthLineUsesOneDecimal() {
@@ -89,17 +89,33 @@ final class BatteryFormatterTests: XCTestCase {
     /// looks comfortable, so the line has to say so.
     func testChargeLineSurfacesCriticalFlag() {
         let critical = snapshot(amperage: -1850, instant: -1850, state: .discharging, atCriticalLevel: true)
-        XCTAssertEqual(BatteryFormatter.chargeLine(critical), "6%, on battery, critically low")
+        XCTAssertEqual(BatteryFormatter.chargeLine(critical), "6%, on Battery, Critically Low")
 
         let normal = snapshot(amperage: -1850, instant: -1850, state: .discharging, atCriticalLevel: false)
-        XCTAssertEqual(BatteryFormatter.chargeLine(normal), "6%, on battery")
+        XCTAssertEqual(BatteryFormatter.chargeLine(normal), "6%, on Battery")
+    }
+
+    /// Title case, as the WhatX family shows status phrases and labels.
+    func testChargeLineAndEstimateLabelsAreTitleCase() {
+        XCTAssertEqual(BatteryFormatter.chargeLine(snapshot(amperage: 1000, instant: 1000, state: .charging)), "6%, Charging")
+        XCTAssertEqual(BatteryFormatter.chargeLine(snapshot(amperage: 0, instant: 0, state: .full)), "6%, Fully Charged")
+        XCTAssertEqual(BatteryFormatter.chargeLine(snapshot(amperage: 0, instant: 0, state: .acNoCharge)), "6%, on AC (Not Charging)")
+        let charging = snapshot(amperage: 1000, instant: 1000, state: .charging, toFull: 75)
+        XCTAssertEqual(BatteryFormatter.chargeLine(charging), "6%, Charging, 1h 15m to Full")
+        XCTAssertEqual(BatteryFormatter.timeEstimate(charging)?.label, "Time to Full")
+        let draining = snapshot(amperage: -1000, instant: -1000, state: .discharging, toEmpty: 75)
+        XCTAssertEqual(BatteryFormatter.chargeLine(draining), "6%, on Battery, 1h 15m Remaining")
+        XCTAssertEqual(BatteryFormatter.timeEstimate(draining)?.label, "Time Remaining")
+        XCTAssertEqual(BatteryFormatter.percent(nil), "Unknown")
     }
 
     private func snapshot(
         amperage: Int,
         instant: Int,
         state: ChargingState = .discharging,
-        atCriticalLevel: Bool = false
+        atCriticalLevel: Bool = false,
+        toFull: Int? = nil,
+        toEmpty: Int? = nil
     ) -> BatterySnapshot {
         BatterySnapshot(
             timestamp: Date(timeIntervalSince1970: 0),
@@ -111,8 +127,8 @@ final class BatteryFormatterTests: XCTestCase {
             currentChargePercent: 6,
             currentChargemAh: 380,
             chargingState: state,
-            timeToFullMinutes: nil,
-            timeToEmptyMinutes: nil,
+            timeToFullMinutes: toFull,
+            timeToEmptyMinutes: toEmpty,
             atCriticalLevel: atCriticalLevel,
             voltageMillivolts: 13222,
             amperageMilliamps: amperage,
@@ -157,11 +173,11 @@ final class BatteryFormatterTests: XCTestCase {
         let charger = AdapterInfo(watts: 100, name: "pd charger")
         XCTAssertEqual(
             BatteryFormatter.powerLine(snapshot(watts: 0, state: .full, adapter: charger), locale: posixLocale),
-            "0.0 W  (100W charger)"
+            "0.0 W  (100W Charger)"
         )
         XCTAssertEqual(
             BatteryFormatter.powerLine(snapshot(watts: 0, state: .acNoCharge, adapter: charger), locale: posixLocale),
-            "0.0 W  (100W charger)"
+            "0.0 W  (100W Charger)"
         )
     }
 
@@ -169,7 +185,7 @@ final class BatteryFormatterTests: XCTestCase {
         let charger = AdapterInfo(watts: 100, name: "pd charger")
         XCTAssertEqual(
             BatteryFormatter.powerLine(snapshot(watts: 58.2, state: .charging, adapter: charger), locale: posixLocale),
-            "+58.2 W  (100W charger)"
+            "+58.2 W  (100W Charger)"
         )
         XCTAssertEqual(
             BatteryFormatter.powerLine(snapshot(watts: -8.5, state: .discharging, adapter: nil), locale: posixLocale),
@@ -195,11 +211,11 @@ final class BatteryFormatterTests: XCTestCase {
         let charger = AdapterInfo(watts: 100, name: "pd charger")
         XCTAssertEqual(
             BatteryFormatter.powerLine(snapshot(watts: 0, state: .charging, adapter: charger), locale: posixLocale),
-            "0.0 W, no reading  (100W charger)"
+            "0.0 W, No Reading  (100W Charger)"
         )
         XCTAssertEqual(
             BatteryFormatter.powerLine(snapshot(watts: 0, state: .discharging, adapter: nil), locale: posixLocale),
-            "0.0 W, no reading"
+            "0.0 W, No Reading"
         )
     }
 
@@ -207,7 +223,7 @@ final class BatteryFormatterTests: XCTestCase {
         let charger = AdapterInfo(watts: 100, name: "pd charger")
         XCTAssertEqual(
             BatteryFormatter.powerLine(snapshot(watts: 58.2, state: .charging, adapter: charger), adapterSeparator: " ", locale: posixLocale),
-            "+58.2 W (100W charger)"
+            "+58.2 W (100W Charger)"
         )
     }
     func testAbsentTemperatureSaysSoRatherThanPrintingZero() {
