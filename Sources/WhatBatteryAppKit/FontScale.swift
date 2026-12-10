@@ -6,7 +6,7 @@ import SwiftUI
 /// by using `.scaledFont(...)` instead of `.font(...)`, which multiplies a base
 /// point size by this scale. Lives in AppKit (not the app target) so the Pro
 /// plugin views in `WhatBatteryPlugins` can read it too, same as
-/// `IDeviceTabActiveKey`.
+/// `HostTabActiveKey`.
 
 public struct FontScaleKey: EnvironmentKey {
     public static let defaultValue: Double = 1.0

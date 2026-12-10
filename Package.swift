@@ -57,6 +57,11 @@ let package = Package(
         ),
 
         .testTarget(
+            name: "WhatBatteryAppKitTests",
+            dependencies: ["WhatBatteryAppKit"],
+            linkerSettings: [.linkedFramework("SwiftUI")]
+        ),
+        .testTarget(
             name: "WhatBatteryCoreTests",
             dependencies: ["WhatBatteryCore"]
         ),

@@ -81,7 +81,10 @@ struct MainWindowView: View {
             if tab == .accessories { monitor.startAccessoryWatchingIfNeeded() }
         }
         .task {
-            identity = MacIdentity.read()
+            // sysctl and IOKit reads, so off the main actor.
+            identity = await Task.detached(priority: .userInitiated) {
+                MacIdentity.read()
+            }.value
         }
         // Covers the one case the seed above cannot: the first IOKit read came
         // back empty on a Mac that does have a battery. `hasBattery` is not
@@ -284,10 +287,8 @@ struct MainWindowView: View {
     private var historySection: some View {
         if proStatus.isUnlocked, let build = PluginRegistry.shared.historySectionBuilder {
             build()
-                // Pauses the charge-habits reload while another tab is
-                // frontmost (ChargeHabitsView reads this via hostTabActive;
-                // LifetimeAnalyzerView has its own unconditional loop and
-                // ignores it, a pre-existing gap).
+                // Pauses the charge-habits and lifetime reloads while another
+                // tab is frontmost (both poll through .pollWhileVisible).
                 .environment(\.hostTabActive, selectedTab == .mac)
         } else {
             UpsellCard(
@@ -356,10 +357,8 @@ struct MainWindowView: View {
             .frame(maxWidth: .infinity, minHeight: 280)
         } else if proStatus.isUnlocked, let build = PluginRegistry.shared.chargingSectionBuilder {
             build()
-                // Pauses the 5s reload while another tab is frontmost.
-                .environment(\.chargingTabActive, selectedTab == .charging)
-                // The habits card moved here from This Mac and pauses on the
-                // generic host flag, so this tab has to set that one too.
+                // Pauses the 5s reload and the habits card while another tab
+                // is frontmost.
                 .environment(\.hostTabActive, selectedTab == .charging)
         } else {
             UpsellCard(
@@ -392,7 +391,7 @@ struct MainWindowView: View {
         if proStatus.isUnlocked, let build = PluginRegistry.shared.sleepSectionBuilder {
             build()
                 // Pauses the pmset reload loops while another tab is frontmost.
-                .environment(\.sleepTabActive, selectedTab == .sleep)
+                .environment(\.hostTabActive, selectedTab == .sleep)
         } else {
             UpsellCard(
                 title: "Sleep & Overnight Drain",
@@ -480,7 +479,7 @@ struct MainWindowView: View {
         // another tab is frontmost.
         if proStatus.isUnlocked, let build = PluginRegistry.shared.iDeviceSectionBuilder {
             build()
-                .environment(\.iDeviceTabActive, selectedTab == .iDevice)
+                .environment(\.hostTabActive, selectedTab == .iDevice)
         } else {
             UpsellCard(
                 title: "iPhone / iPad Battery",

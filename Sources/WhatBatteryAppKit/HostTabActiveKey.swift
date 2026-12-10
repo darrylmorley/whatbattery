@@ -5,10 +5,9 @@ import SwiftUI
 /// charge-habits SQLite reload on Charging) read this to pause while the user
 /// is on another tab: TabView keeps non-selected tabs mounted, so without an
 /// explicit signal those loops would keep running for a tab nobody is looking
-/// at. The host window sets it per section, keyed to that section's own tab;
-/// same pattern, and same reasoning, as `IDeviceTabActiveKey` and
-/// `ChargingTabActiveKey` (which stay tab-specific because their consumers
-/// only ever live on those tabs).
+/// at. The host window sets it per section, keyed to that section's own tab.
+/// It is the only visibility key: `.pollWhileVisible` reads it, and so do the
+/// iDevice and Sleep tabs' own loops.
 ///
 /// Defaults to `true` so a host that does not set it (tests, a non-tab embed)
 /// polls normally.
