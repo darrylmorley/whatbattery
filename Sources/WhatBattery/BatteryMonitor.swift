@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import CoreBluetooth
 import WhatBatteryCore
 import WhatBatteryDarwinBackend
 import WhatBatteryAppKit
@@ -61,6 +62,7 @@ final class BatteryMonitor: ObservableObject {
     private var watcher: PowerSourceWatcher?
     private var bluetoothWatcher: BluetoothConnectionWatcher?
     private var bluetoothWatchingStarted = false
+    private var grantSubscription: AnyCancellable?
     /// The last set of widget-visible values pushed, so we only rewrite + reload
     /// the widget when something the widget shows actually changed.
     private var lastWidgetSignature: String?
@@ -84,11 +86,13 @@ final class BatteryMonitor: ObservableObject {
         // the battery snapshot's post-bootstrap refresh.
         startAccessoryTimer()
         // The Bluetooth watcher is NOT started here: the app delegate starts
-        // it at launch when the permission is already granted (or when it is
-        // not yet determined and the user enabled the menu bar readout), and
-        // the Accessories tab starts it on first open otherwise; see
-        // AccessoryWatchLaunchPolicy and applicationDidFinishLaunching.
-        // Starting it can show the one-time Bluetooth permission prompt.
+        // it at launch when permission is already granted, and the
+        // Accessories tab tries on open. Neither ever prompts; see
+        // AccessoryWatchLaunchPolicy. A grant made later (Accessories card,
+        // Pro readout toggle, or System Settings seen on refresh) starts it
+        // here, with one accessory refresh to pick up BLE levels.
+        grantSubscription = BluetoothPermission.shared.becameGranted
+            .sink { [weak self] in self?.startAccessoryWatchingIfNeeded() }
     }
 
     deinit {
@@ -226,6 +230,12 @@ final class BatteryMonitor: ObservableObject {
     func startAccessoryWatchingIfNeeded(refreshImmediately: Bool = true) {
         if refreshImmediately { refreshAccessories() }
         guard !bluetoothWatchingStarted else { return }
+        // IOBluetooth registration waits on the main thread until an undecided
+        // permission prompt is answered (the launch hang). Never call it
+        // unless access is already granted.
+        guard Bundle.main.bundleIdentifier != nil,
+              Bundle.main.object(forInfoDictionaryKey: "NSBluetoothAlwaysUsageDescription") != nil,
+              CBCentralManager.authorization == .allowedAlways else { return }
         bluetoothWatcher = BluetoothConnectionWatcher { [weak self] in
             // IOBluetooth delivers this on its own coordinator queue, not the main
             // run loop, so hop to the main actor rather than asserting we're on it.

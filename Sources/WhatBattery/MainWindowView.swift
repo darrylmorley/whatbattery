@@ -78,7 +78,12 @@ struct MainWindowView: View {
         // moment they actually look at accessories.
         .onChange(of: selectedTab) { _, tab in
             visitedTabs.insert(tab)
-            if tab == .accessories { monitor.startAccessoryWatchingIfNeeded() }
+            if tab == .accessories {
+                // Read only; never prompts. Picks up a grant made in System
+                // Settings, which then starts the watcher via the monitor.
+                BluetoothPermission.shared.refresh()
+                monitor.startAccessoryWatchingIfNeeded()
+            }
         }
         .task {
             // sysctl and IOKit reads, so off the main actor.
@@ -421,6 +426,7 @@ struct MainWindowView: View {
                 // Observes the monitor on its own, for the same reason as the
                 // This Mac tab: the Pro section below must not be rebuilt every
                 // time an accessory level lands.
+                BluetoothAccessNoticeView(layout: .card)
                 SectionCard { LiveAccessoriesSection(monitor: monitor) }
                 accessoriesProSection
             }

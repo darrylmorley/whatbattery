@@ -14,8 +14,8 @@ import Foundation
 ///
 /// Permission: creating a `CBCentralManager` prompts when Bluetooth TCC is not
 /// determined, so this runs only when authorization is already `.allowedAlways`
-/// and returns empty otherwise. Users grant that the first time the connect
-/// watcher starts; from then on BLE levels appear.
+/// and returns empty otherwise. The only prompt is `BluetoothPermission.request()`
+/// (AppKit), from a user action; from then on BLE levels appear.
 ///
 /// Deliberately no `Bundle.main` guard (unlike `BluetoothConnectionWatcher`):
 /// CoreBluetooth does not hard-crash an unbundled process the way IOBluetooth's

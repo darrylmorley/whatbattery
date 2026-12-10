@@ -177,21 +177,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.refresh()
         monitor.refreshAccessories()
 
-        // Start the Bluetooth connect/disconnect watcher at launch when the
-        // policy says it is safe and justified: permission already granted
-        // (cannot prompt), or not-yet-asked with the menu bar accessory
-        // readout switched on (a prompt is then justified). Denied/restricted
-        // never start. Without this, a newly connected accessory took up to
-        // the 5-minute poll to appear anywhere; the lazy tab-open start
-        // remains for fresh installs, so a user who never touches accessories
-        // is still never prompted. Guarded to a real bundle with the Bluetooth
-        // usage string, so `swift run` never touches the permission machinery.
+        // Start the Bluetooth connect/disconnect watcher at launch only when
+        // permission is already granted. Undecided users are never prompted at
+        // launch (IOBluetooth registration waited on the prompt and froze the
+        // app); they grant from the Accessories tab or the readout setting,
+        // and the monitor starts the watcher the moment that happens.
+        // Guarded to a real bundle with the Bluetooth usage string, so
+        // `swift run` never touches the permission machinery.
         if Bundle.main.bundleIdentifier != nil,
            Bundle.main.object(forInfoDictionaryKey: "NSBluetoothAlwaysUsageDescription") != nil,
-           AccessoryWatchLaunchPolicy.shouldStartAtLaunch(
-               authorization: CBCentralManager.authorization,
-               readoutEnabled: UserDefaults.standard.bool(forKey: MenuBarAccessoryDefaults.enabledKey)
-           ) {
+           AccessoryWatchLaunchPolicy.shouldStartAtLaunch(authorization: CBCentralManager.authorization) {
             // The init-time accessory read is already in flight; don't spawn a
             // second system_profiler alongside it.
             monitor.startAccessoryWatchingIfNeeded(refreshImmediately: false)
