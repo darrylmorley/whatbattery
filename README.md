@@ -180,7 +180,7 @@ Requires Swift 5.9+ (Xcode 15+). `swift run WhatBattery` launches a working dev 
 ./scripts/smoke-test.sh
 ```
 
-Builds, assembles a real `WhatBattery.app` (menu bar binary + CLI in `Helpers/` + embedded widget), signs, notarises (if configured), and runs an alive-after-2s check plus CLI `--version` / `--json` checks. Produces `dist/WhatBattery.app`. A real bundle is required for the menu bar app and notifications.
+Builds, assembles a real `WhatBattery.app` (menu bar binary + CLI in `Helpers/` + embedded widget), signs, and runs an alive-after-2s check plus CLI `--version` / `--json` checks. Produces `dist/WhatBattery.app`. A real bundle is required for the menu bar app and notifications.
 
 **Modes:**
 
@@ -188,7 +188,9 @@ Builds, assembles a real `WhatBattery.app` (menu bar binary + CLI in `Helpers/` 
 | --- | --- |
 | No `.env` | Ad-hoc signed. Works locally; Gatekeeper warns on other Macs. |
 | `.env` with `DEVELOPER_ID` | Developer ID signed + hardened runtime. |
-| `.env` with `DEVELOPER_ID` + `NOTARY_PROFILE` | Full notarisation + stapled ticket. Gatekeeper-clean for everyone. |
+| `.env` with `DEVELOPER_ID` + `NOTARY_PROFILE`, run with `--notarise` | Full notarisation + stapled ticket. Gatekeeper-clean for everyone. |
+
+Notarisation uploads the build to Apple, so it only happens with `--notarise` (the release script passes it). Without the flag the script says it skipped notarisation, and the build is not for distribution.
 
 **Cutting a release:**
 
