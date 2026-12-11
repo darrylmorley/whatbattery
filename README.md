@@ -165,7 +165,8 @@ WhatBattery reads battery and power data locally from your Mac (and from a conne
 
 - **No analytics, no telemetry.** The app reads local battery data and nothing else.
 - **Bluetooth:** macOS asks for Bluetooth access the first time you open the Accessories tab. It is used only to read the battery level of your connected accessories, locally. Nothing is sent anywhere, and the rest of the app works without it.
-- **Licence check:** the only network request is a one-time licence validation when you activate Pro.
+- **Licence check:** activating Pro validates the key with the licensing service, and the app rechecks the stored key each time it launches. An unreachable server never removes a valid key.
+- **Wear comparison (opt-in, Pro):** when you turn it on, WhatBattery sends four anonymized values at most once a week: model identifier, cycle count rounded down to the hundred, health percent, and how many whole years it has tracked the Mac. Nothing that identifies you, the Mac or your licence.
 - **Update checks:** WhatBattery checks the GitHub Releases API for a newer version. No personal data or hardware info is included.
 
 ## Contributing
