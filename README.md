@@ -1,77 +1,28 @@
 # WhatBattery
 
-> **What is my battery's true health, and how much power is it really using?**
-
-**Website: [whatbattery.app](https://www.whatbattery.app)** (overview, screenshots, and Pro details)
-
-A small macOS menu bar app that shows the real health of your battery, the live power going in and out, which apps are using it, and the service condition macOS uses, for your Mac and any iPhone or iPad you connect to it.
-
-System Settings rounds battery health to a whole number and hides almost everything else. WhatBattery reads the same data Apple does, straight from IOKit and the SMC, and shows you the real maximum capacity, the cycle count, the live watts in and out, the temperature, and whether the battery actually needs service. No rounding, no guessing.
-
 [![Latest release](https://img.shields.io/github/v/release/darrylmorley/whatbattery)](https://github.com/darrylmorley/whatbattery/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-macOS%2014%2B%20Apple%20Silicon-blue)](https://github.com/darrylmorley/whatbattery)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![WhatBattery Pro](https://img.shields.io/badge/WhatBattery%20Pro-%C2%A39.99-orange)](https://www.whatbattery.app/pro/)
 
-<img src="src/img/screenshot-menubar.png" width="320" alt="WhatBattery menu bar dropdown showing battery health, live power, and connected Bluetooth accessory levels" />
+<img src="https://www.whatbattery.app/img/screenshot-mac.png" width="560" alt="WhatBattery's This Mac tab: battery health to one decimal place, cycle count, condition, and live power" />
 
-## What it shows
+True battery health, live power and history for your Mac, iPhone, iPad and Bluetooth accessories. Free and open source, with an optional one-time Pro licence.
 
-Everything below is free unless it's marked **(Pro)**. The full Pro list is in [its own section](#whatbattery-pro); Pro is a one-time licence. Every number here is one WhatBattery can back up: if a reading can't be trusted, it says so instead of guessing.
+## Features
 
-For your Mac, in the menu bar dropdown and the main window:
+- **Battery health and cycle count** to one decimal place, not rounded. Free, with Pro detail: the mAh capacities are Pro.
+- **Live power** in and out, with the charger, voltage and temperature. Free.
+- **Service condition**, the same verdict System Settings gives. Free.
+- **Bluetooth accessory levels**, with AirPods shown per bud and case. Free.
+- **Lifetime Analyzer**: charge, temperature and power history, including history from before you installed, plus export and reports. Pro.
+- **Sleep diagnosis**: drain while asleep, wakes, wake reasons, and what is holding the Mac awake. Pro.
+- **iPhone and iPad battery**, read from the Mac over a cable or Wi-Fi. Pro.
+- **Health history, battery runway and anonymous wear comparison**. Pro.
+- **Charging sessions, charger verdicts and apps ranked by live watts**. Pro.
+- **Cells and internals, alerts and accessory forecasts**. Pro.
 
-- **True battery health:** health to one decimal and the cycle count, computed from the raw mAh figures (`NominalChargeCapacity / DesignCapacity`) rather than the whole number macOS shows, so a worn battery can't hide as "100%". The percentage and the cycle count are free. The underlying mAh capacities are Pro, in the app and in the CLI alike (including `--json`).
-- **Live power:** watts in and out in real time, taken from the SMC power rail rather than the stale fuel-gauge reading, plus the charger your Mac negotiated, the voltage, and the temperature.
-- **Service condition:** the same Normal / Service Recommended / Service Battery verdict macOS uses, read from the system so it matches System Settings. macOS's own "Maximum Capacity" percentage is shown alongside WhatBattery's unrounded figure whenever the two differ, so you can see why rather than wonder which to believe: ours is the gauge's raw estimate, Apple's is rounded and smoothed.
-- **Device detail:** marketing model name ("MacBook Pro (14-inch, M5)"), model identifier, regulatory model number, chip, Mac serial, and the adapter.
-- **Pack identity (Pro):** the battery serial, Low Power Mode status, and the month the pack was made. The manufacture month is decoded from the battery's own gauge and shown to the month, never the day: the encoding was worked out across 810 real machines, and the day it also carries is used only to check the reading, not to make a claim we can't stand behind. A gauge whose encoding we haven't proven shows nothing rather than a guess.
-- **What's using power (Pro):** the Apps tab ranks your apps by live watts, from the same kernel energy counters behind Activity Monitor's Energy tab but in real units instead of a unitless score, plus the top power users over the last day, week, or month. Honest framing: the display, radios, and system processes aren't attributable per app, so the figures are never dressed up as a share of the battery.
-
-<img src="src/img/screenshot-mac.png" width="560" alt="WhatBattery This Mac tab: battery health, service condition, live power, and the Lifetime Analyzer charts" />
-
-For **sleep and wake analysis (Pro)**:
-
-- The Sleep tab explains what happened during the last sleep: charge lost, how long, and how many times the Mac woke, with the same numbers for recent sleeps before it. Wake reasons are macOS's own internal strings; WhatBattery translates only the handful whose meaning is documented and unambiguous, and always shows the raw string underneath.
-- What's holding the Mac awake right now, by process, split into what blocks idle sleep and what doesn't. When the readings at each end disagree it says the power source is unclear rather than guessing, and a failed read says so rather than showing an empty "nothing is holding your Mac awake".
-
-<img src="src/img/screenshot-sleep.png" width="560" alt="WhatBattery Sleep tab: the last sleep held steady for 23 minutes with two wakes, recent sleeps with drain and wake counts, and wake reasons counted across the last five sleeps" />
-
-For a connected **iPhone or iPad (Pro)**:
-
-- The same health, cycle count, charge, temperature, voltage, and live power, read straight from the device over a cable or Wi-Fi, with no app installed on the device. It uses the same battery node and the same health math as the Mac.
-
-For your **Bluetooth accessories**:
-
-- The live battery level of a connected keyboard, mouse, trackpad, or AirPods, in the dropdown and the Accessories tab. AirPods are broken out per bud and case (L / R / Case). Devices that only publish battery over Bluetooth Low Energy, like Logitech's MX mice, are read over the GATT Battery Service, matching what System Settings sees. A few devices publish nothing at all, and those show "Battery unavailable" rather than a guess. This is free.
-- Devices appear the moment they connect and leave when they disconnect, no waiting on a poll.
-
-Click the **gear icon** in the dropdown to open Settings, where you can enter a Pro licence key and configure threshold notifications.
-
-## WhatBattery Pro
-
-WhatBattery is free and open source. The free app shows battery health, live power, and the service condition for your Mac. [WhatBattery Pro](https://www.whatbattery.app/pro/) unlocks the long-term and multi-device features:
-
-- **Lifetime Analyzer:** a live history of charge, temperature, voltage, and power, with charts and min/avg/max stats over a selectable range. On a fresh install, the charge chart also backfills days or weeks of history from macOS's own sleep/wake log, drawn as a distinct line from anything WhatBattery has measured itself, so you see a real trend from day one instead of "check back later".
-- **Sleep diagnosis:** what happened during the last sleep and the ones before it (drain, duration, wake count), wake reasons grouped and translated where the meaning is certain, and what's holding the Mac awake right now. Says so honestly when a reading can't be trusted, instead of guessing.
-- **iPhone and iPad battery:** read the health and cycle count of a connected device straight from your Mac, over USB or Wi-Fi.
-- **Battery Health History:** a long-term, per-device record of monthly health and cycles, for your Mac and every device you connect, kept for years, with backup and restore.
-- **Battery runway:** a forecast, not just today's number. The wear rate ("down 4% over the last 90 days"), the window in which your battery is projected to reach 80% health, and a flag when it starts ageing faster than its own trend. Built from the long-term health history, Macs first. It also knows when not to: the health reading is the fuel gauge's own revisable estimate, which steps when the gauge recalibrates, so a few weeks of readings can imply a steep decline that is not real. WhatBattery tests whether the trend is statistically distinguishable from that noise, and stays quiet when it is not.
-- **Cells and internals:** the per-cell data the gauge keeps and macOS never shows. Each cell's voltage, learned capacity and resistance, how far apart they are drifting (a failing pack shows one cell pulling away long before the health figure moves), the cycle count at the gauge's last recalibration, and lifetime temperature, voltage and current extremes going back before you installed the app.
-- **Charging sessions:** every charge recorded with how fast it ran, how hot it got, and a charger verdict ("58W of 96W"). A charger is flagged as underpowered when what it advertises falls clearly below what your Mac can fast-charge at; the judgement is on the charger's own claim, never on how fast a session happened to run, so a good charger loafing through an overnight charge is never wrongly accused.
-- **What's using power:** apps ranked by live watts, plus the recorded top power users over the last day, week, or month.
-- **Charging habits:** thirty days of your charging behaviour summarised, with a pointer when a habit warrants Optimized Charging or a charge limiter. WhatBattery only observes; it never changes how your Mac charges.
-- **Reports and export:** a one-page battery report as PDF or print, and CSV / JSON export of your logged history, for warranty claims, resale, or your own records.
-- **Threshold notifications:** alerts for charge high/low, temperature, and health milestones.
-- **Smart alerts:** the wear-driven ones too: sat plugged in at 100% for hours, no full charge cycle in a long while, health dropping faster than the battery's own trend, and running warm while charging.
-- **Anonymous wear comparison (opt-in):** see where your battery's health sits among other readings of the same model and cycle band. One anonymous reading a week: model identifier, cycle count rounded to the hundred below, health percent, and a coarse age figure. No serial, no device name, no OS version, nothing tied to your licence, and contributions age out after 13 months.
-- **Accessory forecast and alerts:** a per-device level history for your keyboard, mouse, trackpad, and AirPods, with a runtime forecast from the real discharge trend: how long until it dies ("about 3 days left", listening time for AirPods) and roughly how long a full charge lasts. The low-battery alert fires before the accessory dies and says how long is left, and you can show an accessory's level right in the menu bar.
-
-<img src="src/img/screenshot-menubar-strip.png" width="380" alt="WhatBattery showing accessory battery levels in the menu bar" />
-
-One-time purchase, works on up to 2 Macs. See [whatbattery.app](https://www.whatbattery.app/pro/) for details.
-
-[![Buy WhatBattery Pro](https://img.shields.io/badge/Buy%20WhatBattery%20Pro-%C2%A39.99-orange?style=for-the-badge)](https://www.whatbattery.app/pro/)
+All features: [whatbattery.app/features](https://www.whatbattery.app/features/)
 
 ## Install
 
